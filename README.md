@@ -118,15 +118,20 @@ npm run smoke:worker
 
 The worker should print `Worker completed a job`.
 
-The worker currently processes smoke-test jobs only. GitHub PR ingestion
-will be added in a later phase.
-
 Signed-in users can submit a scan with `POST /api/scans` and check it with
 `GET /api/scans/:id`. A successful submission returns `202` and a status URL
 in the `Location` header. The API allows one active scan per user and defaults
 to three requests per rolling 24 hours (`SCAN_DAILY_LIMIT`). Requests that
 create a scan record count toward the limit, including queue failures.
-Successfully queued scans stay pending until a PR ingestion worker is available.
+
+The worker takes a queued scan from `pending` to `running`, then to `done` or
+`failed`. It fetches up to 30 of the user's latest PRs in repositories they
+do not own and upserts them by user and GitHub PR ID.
+
+Before restarting the API and worker after upgrading, run `npm run db:migrate`
+with the existing `BETTER_AUTH_SECRET`. The migration encrypts previously
+stored GitHub access and refresh tokens. The API and worker use the same
+database, Better Auth secret, and GitHub OAuth credentials from `.env`.
 
 To stop Redis while preserving its data:
 

@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { it } from 'node:test'
 import type { ScanJobData } from '@oswos/shared'
+import { symmetricDecrypt } from 'better-auth/crypto'
 import pg from 'pg'
 import { createApp } from './app.js'
 import { createAuth } from './auth.js'
+import { encryptExistingGitHubTokens } from './encrypt-github-tokens.js'
 import { createScanService } from './scans.js'
 
 const databaseUrl = process.env.DATABASE_URL
@@ -31,7 +33,12 @@ it(
       }
     })
     await admin.query(`CREATE SCHEMA ${schema}`)
-    for (const file of ['0002_better_auth.sql', '0003_scans.sql', '0004_pull_requests.sql']) {
+    for (const file of [
+      '0002_better_auth.sql',
+      '0003_scans.sql',
+      '0004_pull_requests.sql',
+      '0005_scan_processing.sql',
+    ]) {
       const sql = await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8')
       await pool.query(sql)
     }
@@ -51,6 +58,7 @@ it(
     await t.test('uses a verified GitHub profile for new and returning users', async (t) => {
       const apiOrigin = 'http://localhost:3000'
       const webOrigin = 'http://localhost:5173'
+      const betterAuthSecret = 'test-secret-for-mocked-oauth-flow'
       let login = 'first-handle'
       t.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0]) => {
         const url = input instanceof Request ? input.url : String(input)
@@ -74,7 +82,7 @@ it(
         port: 3000,
         nodeEnv: 'test',
         betterAuthUrl: apiOrigin,
-        betterAuthSecret: 'test-secret-for-mocked-oauth-flow',
+        betterAuthSecret,
         githubClientId: 'test-client',
         githubClientSecret: 'test-client-secret',
         webOrigin,
@@ -133,12 +141,51 @@ it(
       const returning = await signIn()
       assert.equal(returning.user.id, first.user.id)
 
+      const { rows } = await pool.query<{ id: string; accessToken: string }>(
+        'SELECT id, "accessToken" FROM "account" WHERE "userId" = $1',
+        [returning.user.id],
+      )
+      const [account] = rows
+      assert.notEqual(account.accessToken, 'fake-token')
+      assert.equal(await symmetricDecrypt({ key: betterAuthSecret, data: account.accessToken }), 'fake-token')
+
+      const tokenResponse = await app.request(apiOrigin + '/api/auth/get-access-token', {
+        method: 'POST',
+        headers: { ...returning.headers, 'Content-Type': 'application/json', Origin: webOrigin },
+        body: JSON.stringify({ accountId: account.id }),
+      })
+      assert.equal(tokenResponse.status, 404)
+
       const edit = await app.request(apiOrigin + '/api/auth/update-user', {
         method: 'POST',
         headers: { ...returning.headers, 'Content-Type': 'application/json', Origin: webOrigin },
         body: JSON.stringify({ githubId: 987654, githubUsername: 'forged-handle' }),
       })
       assert.equal(edit.status, 400)
+    })
+
+    await t.test('encrypts pre-existing GitHub tokens once and preserves access and refresh', async () => {
+      const key = 'test-secret-for-mocked-oauth-flow'
+      await pool.query('CREATE TABLE schema_migrations (id text PRIMARY KEY)')
+      await pool.query(
+        `INSERT INTO "account" (id, "accountId", "providerId", "userId", "accessToken", "refreshToken")
+         VALUES ('legacy', '99', 'github', 'owner', 'legacy-access', 'legacy-refresh')`,
+      )
+      assert.equal(await encryptExistingGitHubTokens(pool, async () => key), true)
+      const {
+        rows: [stored],
+      } = await pool.query<{ accessToken: string; refreshToken: string }>(
+        'SELECT "accessToken", "refreshToken" FROM "account" WHERE id = $1',
+        ['legacy'],
+      )
+      assert.notEqual(stored.accessToken, 'legacy-access')
+      assert.notEqual(stored.refreshToken, 'legacy-refresh')
+      assert.equal(await symmetricDecrypt({ key, data: stored.accessToken }), 'legacy-access')
+      assert.equal(await symmetricDecrypt({ key, data: stored.refreshToken }), 'legacy-refresh')
+      assert.equal(
+        await encryptExistingGitHubTokens(pool, async () => assert.fail('Repeated migration read a key')),
+        false,
+      )
     })
 
     await t.test('concurrent requests reserve one active scan and enqueue only identifiers', async () => {

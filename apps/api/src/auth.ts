@@ -19,6 +19,10 @@ export function createAuthOptions(pool: pg.Pool | undefined, env: Env): BetterAu
     secret: env.betterAuthSecret,
     baseURL: env.betterAuthUrl,
     trustedOrigins: [env.webOrigin],
+    account: {
+      encryptOAuthTokens: true,
+    },
+    disabledPaths: ['/get-access-token', '/refresh-token'],
     user: {
       additionalFields: {
         githubId: {

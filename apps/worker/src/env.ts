@@ -13,3 +13,20 @@ if (!['redis:', 'rediss:'].includes(parsedUrl.protocol)) {
 export const env = {
   redisUrl,
 }
+
+function requireEnv(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is required`)
+  return value
+}
+
+export function loadWorkerEnv() {
+  return {
+    ...env,
+    databaseUrl: requireEnv('DATABASE_URL'),
+    betterAuthUrl: requireEnv('BETTER_AUTH_URL'),
+    betterAuthSecret: requireEnv('BETTER_AUTH_SECRET'),
+    githubClientId: requireEnv('GITHUB_CLIENT_ID'),
+    githubClientSecret: requireEnv('GITHUB_CLIENT_SECRET'),
+  }
+}

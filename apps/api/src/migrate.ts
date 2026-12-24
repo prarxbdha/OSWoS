@@ -1,7 +1,9 @@
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { betterAuth } from 'better-auth'
 import { createPool } from './db.js'
+import { encryptExistingGitHubTokens, githubTokenMigrationId } from './encrypt-github-tokens.js'
 import { loadDatabaseEnv } from './env.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -45,6 +47,18 @@ async function runMigrations() {
         client.release()
       }
     }
+
+    const tokensMigrated = await encryptExistingGitHubTokens(pool, async () => {
+      const secret = process.env.BETTER_AUTH_SECRET
+      if (!secret) throw new Error('BETTER_AUTH_SECRET is required to migrate existing tokens')
+      const auth = betterAuth({
+        secret,
+        database: pool,
+        baseURL: process.env.BETTER_AUTH_URL,
+      })
+      return (await auth.$context).secretConfig
+    })
+    if (tokensMigrated) console.log(`Applied migration: ${githubTokenMigrationId}`)
 
     console.log('Migrations up to date.')
   } finally {
