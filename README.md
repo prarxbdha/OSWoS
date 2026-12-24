@@ -17,7 +17,7 @@ Run all commands from the repository root (npm workspaces):
 
 ```bash
 npm install
-cp .env.example .env   # set DATABASE_URL and PORT
+cp .env.example .env   # set DATABASE_URL, Better Auth, and GitHub OAuth vars
 npm run db:migrate     # apply SQL migrations in apps/api/migrations/
 npm run dev            # starts apps/web on http://localhost:5173
 npm run dev:api        # starts apps/api on http://localhost:3000
@@ -27,6 +27,20 @@ npm run typecheck      # builds @oswos/shared and typechecks all workspaces
 npm test               # runs tests across workspaces
 npm run format         # formats with Prettier
 ```
+
+## GitHub OAuth Setup
+
+1. Go to **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**.
+2. Set:
+   - **Homepage URL:** `http://localhost:5173` (or your production `WEB_ORIGIN`)
+   - **Authorization callback URL:** `http://localhost:3000/api/auth/callback/github` (or `<BETTER_AUTH_URL>/api/auth/callback/github`)
+3. Copy the **Client ID** and generate a **Client secret**.
+4. Put them in `.env` as `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, along with a random `BETTER_AUTH_SECRET` (`openssl rand -base64 32`).
+5. Run `npm run db:migrate` to create the Better Auth tables (`user`, `session`, `account`, `verification`).
+
+Requested OAuth scopes:
+- `read:user` — read-only access to the user's GitHub numeric ID and current username.
+- `user:email` — read-only email access so Better Auth can store the required `user.email` column when a user's GitHub email is private.
 
 ## Layout
 

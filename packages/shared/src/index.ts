@@ -30,3 +30,15 @@ export interface HealthResponse {
   db: 'up' | 'down'
   timestamp: string
 }
+
+export interface AuthUser {
+  id: string
+  githubId: number
+  githubUsername: string
+  name: string
+  image: string | null
+}
+
+export interface MeResponse {
+  user: AuthUser
+}

@@ -2,13 +2,13 @@ import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createPool } from './db.js'
-import { loadEnv } from './env.js'
+import { loadDatabaseEnv } from './env.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const migrationsDir = path.resolve(__dirname, '../migrations')
 
 async function runMigrations() {
-  const { databaseUrl } = loadEnv()
+  const { databaseUrl } = loadDatabaseEnv()
   const pool = createPool(databaseUrl)
 
   try {
