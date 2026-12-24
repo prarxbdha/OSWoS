@@ -21,7 +21,7 @@ cp .env.example .env   # set DATABASE_URL, Better Auth, and GitHub OAuth vars
 npm run db:migrate     # apply SQL migrations in apps/api/migrations/
 npm run dev            # starts apps/web on http://localhost:5173
 npm run dev:api        # starts apps/api on http://localhost:3000
-npm run build          # builds @oswos/shared, @oswos/api, and @oswos/web
+npm run build          # builds @oswos/shared, @oswos/api, @oswos/worker, and @oswos/web
 npm run lint           # runs oxlint across the repo
 npm run typecheck      # builds @oswos/shared and typechecks all workspaces
 npm test               # runs tests across workspaces
@@ -66,6 +66,11 @@ apps/
       index.ts        server entry point
       migrate.ts      SQL migration runner
     migrations/       versioned SQL migrations (0001_init.sql, ...)
+  worker/             @oswos/worker — BullMQ worker + Redis
+    src/
+      env.ts          Redis environment configuration
+      index.ts        worker entry point
+      smoke.ts        queue connection smoke test
 packages/
   shared/             @oswos/shared — shared TypeScript types
 tsconfig.base.json    shared TypeScript compiler options
@@ -81,3 +86,43 @@ tsconfig.base.json    shared TypeScript compiler options
 | `/result/:platform/:username` | Score card           |
 | `/wall`                       | Leaderboard          |
 | `/tiers`                      | Tier explanations    |
+
+## Worker and Redis
+
+Start Redis from the repository root:
+
+```bash
+docker compose up -d redis
+```
+
+Set this in your local `.env`:
+
+```env
+REDIS_URL=redis://127.0.0.1:6380
+```
+
+Redis uses host port 6380 to avoid conflicts with other local projects.
+Queue data persists in the `oswos_redis_data` Docker volume.
+
+In a separate terminal, start the worker:
+
+```bash
+npm run dev:worker
+```
+
+To verify the queue connection while the worker is running:
+
+```bash
+npm run smoke:worker
+```
+
+The worker should print `Worker completed a job`.
+
+The worker currently processes smoke-test jobs only. GitHub PR ingestion
+will be added in a later phase.
+
+To stop Redis while preserving its data:
+
+```bash
+docker compose stop redis
+```
