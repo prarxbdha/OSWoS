@@ -39,6 +39,7 @@ npm run format         # formats with Prettier
 5. Run `npm run db:migrate` to create the Better Auth tables (`user`, `session`, `account`, `verification`).
 
 Requested OAuth scopes:
+
 - `read:user` — read-only access to the user's GitHub numeric ID and current username.
 - `user:email` — read-only email access so Better Auth can store the required `user.email` column when a user's GitHub email is private.
 
