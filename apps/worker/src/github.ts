@@ -1,11 +1,28 @@
-const GITHUB_GRAPHQL_URL = 'https://api.github.com/graphql'
+import { createGitHubRequest, type GitHubClientOptions, type GitHubRequest } from './github-request.js'
+
+const MAX_PULL_REQUESTS = 30
+
+const pageInfoFields = 'pageInfo { hasNextPage endCursor }'
+const commentFields = 'id author { login } body createdAt url'
+const inlineCommentFields = `${commentFields} path line`
+const reviewFields = `
+  id
+  author { login }
+  body
+  state
+  submittedAt
+  comments(first: 5) {
+    ${pageInfoFields}
+    nodes { ${inlineCommentFields} }
+  }
+`
 
 const viewerPullRequestsQuery = `
-  query ViewerPullRequests {
+  query ViewerPullRequests($after: String) {
     viewer {
       id
-      pullRequests(first: 30, orderBy: { field: CREATED_AT, direction: DESC }) {
-        pageInfo { hasNextPage endCursor }
+      pullRequests(first: 30, after: $after, orderBy: { field: CREATED_AT, direction: DESC }) {
+        ${pageInfoFields}
         nodes {
           githubId: id
           repository { nameWithOwner owner { id } }
@@ -21,38 +38,53 @@ const viewerPullRequestsQuery = `
           updatedAt
           closedAt
           mergedAt
-          reviews(first: 20) {
-            pageInfo { hasNextPage endCursor }
-            nodes {
-              id
-              author { login }
-              body
-              state
-              submittedAt
-              comments(first: 20) {
-                pageInfo { hasNextPage endCursor }
-                nodes {
-                  id
-                  author { login }
-                  body
-                  createdAt
-                  url
-                  path
-                  line
-                }
-              }
-            }
+          reviews(first: 5) {
+            ${pageInfoFields}
+            nodes { ${reviewFields} }
           }
-          comments(first: 20) {
-            pageInfo { hasNextPage endCursor }
-            nodes {
-              id
-              author { login }
-              body
-              createdAt
-              url
-            }
+          comments(first: 10) {
+            ${pageInfoFields}
+            nodes { ${commentFields} }
           }
+        }
+      }
+    }
+  }
+`
+
+const pullRequestReviewsQuery = `
+  query PullRequestReviews($id: ID!, $after: String!) {
+    node(id: $id) {
+      ... on PullRequest {
+        reviews(first: 50, after: $after) {
+          ${pageInfoFields}
+          nodes { ${reviewFields} }
+        }
+      }
+    }
+  }
+`
+
+const pullRequestCommentsQuery = `
+  query PullRequestComments($id: ID!, $after: String!) {
+    node(id: $id) {
+      ... on PullRequest {
+        comments(first: 50, after: $after) {
+          ${pageInfoFields}
+          nodes { ${commentFields} }
+        }
+      }
+    }
+  }
+`
+
+const reviewCommentsQuery = `
+  query ReviewComments($id: ID!, $after: String!) {
+    node(id: $id) {
+      ... on PullRequestReview {
+        comments(first: 50, after: $after) {
+          ${pageInfoFields}
+          nodes { ${inlineCommentFields} }
         }
       }
     }
@@ -114,63 +146,44 @@ type PullRequestNode = Omit<GitHubPullRequest, 'repository'> & {
   repository: { nameWithOwner: string; owner: { id: string } }
 }
 
-interface PullRequestResponse {
-  data?: { viewer?: { id: string; pullRequests: Connection<PullRequestNode> } | null } | null
-  errors?: unknown[]
-}
-
 export interface GitHubPullRequestPage {
   pullRequests: GitHubPullRequest[]
   pageInfo: PageInfo
 }
 
-export async function fetchPullRequestPage(
-  accessToken: string,
-  request: typeof fetch = fetch,
+export interface GitHubPullRequestDetails extends Omit<GitHubPullRequest, 'comments' | 'reviews'> {
+  comments: Comment[]
+  reviews: (Omit<Review, 'comments'> & { comments: ReviewComment[] })[]
+}
+
+function validConnection<T>(connection: Connection<T> | null | undefined): connection is Connection<T> {
+  return (
+    !!connection &&
+    (connection.nodes === null || Array.isArray(connection.nodes)) &&
+    typeof connection.pageInfo?.hasNextPage === 'boolean' &&
+    (connection.pageInfo.endCursor === null || typeof connection.pageInfo.endCursor === 'string')
+  )
+}
+
+function nextCursor(pageInfo: PageInfo, seen: Set<string>): string | null {
+  if (!pageInfo.hasNextPage) return null
+  const cursor = pageInfo.endCursor
+  if (!cursor || seen.has(cursor)) throw new Error('GitHub GraphQL returned a missing or repeated cursor')
+  seen.add(cursor)
+  return cursor
+}
+
+async function readPullRequestPage(
+  graphql: GitHubRequest,
+  after: string | null,
 ): Promise<GitHubPullRequestPage> {
-  let response: Response
-  try {
-    response = await request(GITHUB_GRAPHQL_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({ query: viewerPullRequestsQuery }),
-      redirect: 'error',
-    })
-  } catch {
-    throw new Error('Could not reach GitHub GraphQL')
-  }
-
-  if (!response.ok) {
-    throw new Error(`GitHub GraphQL returned HTTP ${response.status}`)
-  }
-
-  let payload: PullRequestResponse | null
-  try {
-    payload = (await response.json()) as PullRequestResponse | null
-  } catch {
-    throw new Error('GitHub GraphQL returned invalid JSON')
-  }
-  // GitHub can return HTTP 200 with both data and errors.
-  if (payload?.errors?.length) {
-    throw new Error('GitHub GraphQL reported an error')
-  }
-
-  const viewer = payload?.data?.viewer
+  const { viewer } = await graphql<{
+    viewer?: { id: string; pullRequests: Connection<PullRequestNode> } | null
+  }>(viewerPullRequestsQuery, { after })
   const connection = viewer?.pullRequests
-  if (
-    typeof viewer?.id !== 'string' ||
-    !connection ||
-    (connection.nodes !== null && !Array.isArray(connection.nodes)) ||
-    typeof connection.pageInfo?.hasNextPage !== 'boolean' ||
-    (connection.pageInfo.endCursor !== null && typeof connection.pageInfo.endCursor !== 'string')
-  ) {
+  if (typeof viewer?.id !== 'string' || !validConnection(connection)) {
     throw new Error('GitHub GraphQL response is missing pull request data')
   }
-
   const pullRequests: GitHubPullRequest[] = []
   for (const node of connection.nodes ?? []) {
     if (node === null) continue
@@ -185,4 +198,92 @@ export async function fetchPullRequestPage(
   }
 
   return { pullRequests, pageInfo: connection.pageInfo }
+}
+
+export function fetchPullRequestPage(
+  accessToken: string,
+  options: GitHubClientOptions = {},
+): Promise<GitHubPullRequestPage> {
+  return readPullRequestPage(createGitHubRequest(accessToken, options), null)
+}
+
+async function collectConnection<T extends { id: string }>(
+  firstPage: Connection<T>,
+  loadPage: (cursor: string) => Promise<Connection<T> | null | undefined>,
+): Promise<T[]> {
+  const seen = new Set<string>()
+  const entries = new Map<string, T>()
+  let page: Connection<T> | null | undefined = firstPage
+  while (validConnection(page)) {
+    for (const node of page.nodes ?? []) {
+      if (node && !entries.has(node.id)) entries.set(node.id, node)
+    }
+    const cursor = nextCursor(page.pageInfo, seen)
+    if (cursor === null) return [...entries.values()]
+    page = await loadPage(cursor)
+  }
+  throw new Error('GitHub GraphQL response is missing review or comment data')
+}
+
+async function collectPullRequestDetails(
+  graphql: GitHubRequest,
+  { comments: firstComments, reviews: firstReviews, ...pullRequest }: GitHubPullRequest,
+): Promise<GitHubPullRequestDetails> {
+  const id = pullRequest.githubId
+  const comments = await collectConnection(firstComments, async (after) => {
+    const { node } = await graphql<{ node?: { comments?: Connection<Comment> } | null }>(
+      pullRequestCommentsQuery,
+      { id, after },
+    )
+    return node?.comments
+  })
+  const reviewPages =
+    firstReviews === null
+      ? []
+      : await collectConnection(firstReviews, async (after) => {
+          const { node } = await graphql<{ node?: { reviews?: Connection<Review> | null } | null }>(
+            pullRequestReviewsQuery,
+            { id, after },
+          )
+          return node?.reviews
+        })
+  const reviews: GitHubPullRequestDetails['reviews'] = []
+  for (const { comments: firstInlineComments, ...review } of reviewPages) {
+    const inlineComments = await collectConnection(firstInlineComments, async (after) => {
+      const { node } = await graphql<{ node?: { comments?: Connection<ReviewComment> } | null }>(
+        reviewCommentsQuery,
+        { id: review.id, after },
+      )
+      return node?.comments
+    })
+    reviews.push({ ...review, comments: inlineComments })
+  }
+  return { ...pullRequest, comments, reviews }
+}
+
+export async function fetchRecentPullRequests(
+  accessToken: string,
+  options: GitHubClientOptions = {},
+): Promise<GitHubPullRequestDetails[]> {
+  const graphql = createGitHubRequest(accessToken, options)
+  const seen = new Set<string>()
+  const selected = new Map<string, GitHubPullRequest>()
+  let after: string | null = null
+
+  // Count distinct eligible PRs rather than counting the unfiltered page size.
+  do {
+    const page = await readPullRequestPage(graphql, after)
+    for (const pr of page.pullRequests) {
+      if (!selected.has(pr.githubId)) selected.set(pr.githubId, pr)
+      if (selected.size === MAX_PULL_REQUESTS) break
+    }
+    if (selected.size === MAX_PULL_REQUESTS) break
+    after = nextCursor(page.pageInfo, seen)
+  } while (after !== null)
+
+  const pullRequests: GitHubPullRequestDetails[] = []
+  for (const pr of selected.values()) {
+    pullRequests.push(await collectPullRequestDetails(graphql, pr))
+  }
+  return pullRequests
 }
