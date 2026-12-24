@@ -1,11 +1,20 @@
 import { serve } from '@hono/node-server'
 import { createApp } from './app.js'
+import { createAuth } from './auth.js'
 import { checkDatabase, createPool } from './db.js'
 import { loadEnv } from './env.js'
 
 const env = loadEnv()
 const pool = createPool(env.databaseUrl)
-const app = createApp({ checkDb: () => checkDatabase(pool) })
+const auth = createAuth(pool, env)
+
+const app = createApp({
+  checkDb: () => checkDatabase(pool),
+  webOrigin: env.webOrigin,
+  authHandler: (req) => auth.handler(req),
+  getSession: (headers) => auth.api.getSession({ headers }),
+  signOut: (headers) => auth.api.signOut({ headers, asResponse: true }),
+})
 
 const server = serve(
   {
