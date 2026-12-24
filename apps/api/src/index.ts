@@ -3,17 +3,22 @@ import { createApp } from './app.js'
 import { createAuth } from './auth.js'
 import { checkDatabase, createPool } from './db.js'
 import { loadEnv } from './env.js'
+import { createScanQueue } from './scan-queue.js'
+import { createScanService } from './scans.js'
 
 const env = loadEnv()
 const pool = createPool(env.databaseUrl)
 const auth = createAuth(pool, env)
+const scanQueue = createScanQueue(env.redisUrl)
 
 const app = createApp({
   checkDb: () => checkDatabase(pool),
   webOrigin: env.webOrigin,
+  apiOrigin: new URL(env.betterAuthUrl).origin,
   authHandler: (req) => auth.handler(req),
   getSession: (headers) => auth.api.getSession({ headers }),
   signOut: (headers) => auth.api.signOut({ headers, asResponse: true }),
+  scans: createScanService(pool, scanQueue.enqueue, env.scanDailyLimit),
 })
 
 const server = serve(
@@ -28,8 +33,8 @@ const server = serve(
 
 function shutdown() {
   server.close(() => {
-    void pool.end().finally(() => {
-      process.exit(0)
+    void Promise.allSettled([pool.end(), scanQueue.close()]).then((results) => {
+      process.exitCode = results.some((result) => result.status === 'rejected') ? 1 : 0
     })
   })
 }

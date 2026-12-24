@@ -42,3 +42,25 @@ export interface AuthUser {
 export interface MeResponse {
   user: AuthUser
 }
+
+export type ScanStatus = 'pending' | 'running' | 'done' | 'failed'
+
+export interface Scan {
+  id: string
+  status: ScanStatus
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface ScanResponse {
+  scan: Scan
+}
+
+export const SCAN_QUEUE_NAME = 'oswos-pr-ingestion'
+export const SCAN_JOB_NAME = 'scan-user'
+
+export interface ScanJobData {
+  scanId: string
+  userId: string
+}

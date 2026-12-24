@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { it } from 'node:test'
+import type { ScanJobData } from '@oswos/shared'
+import pg from 'pg'
+import { createApp } from './app.js'
+import { createAuth } from './auth.js'
+import { createScanService } from './scans.js'
+
+const databaseUrl = process.env.DATABASE_URL
+
+it(
+  'supports GitHub sign-in, scan ownership, quota, and PR uniqueness in Postgres',
+  {
+    skip: databaseUrl ? false : 'DATABASE_URL is required for database integration tests',
+  },
+  async (t) => {
+    const schema = `scan_test_${randomUUID().replaceAll('-', '')}`
+    const admin = new pg.Pool({ connectionString: databaseUrl })
+    const pool = new pg.Pool({
+      connectionString: databaseUrl,
+      options: `-c search_path=${schema}`,
+    })
+    t.after(async () => {
+      await pool.end()
+      try {
+        await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`)
+      } finally {
+        await admin.end()
+      }
+    })
+    await admin.query(`CREATE SCHEMA ${schema}`)
+    for (const file of ['0002_better_auth.sql', '0003_scans.sql', '0004_pull_requests.sql']) {
+      const sql = await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8')
+      await pool.query(sql)
+    }
+    for (const id of ['owner', 'other', 'failed-queue', 'expired-dispatch']) {
+      await pool.query('INSERT INTO "user" (id, name, email) VALUES ($1, $1, $2)', [id, `${id}@example.test`])
+    }
+
+    const jobs: ScanJobData[] = []
+    const scans = createScanService(
+      pool,
+      async (job) => {
+        jobs.push(job)
+      },
+      2,
+    )
+
+    await t.test('uses a verified GitHub profile for new and returning users', async (t) => {
+      const apiOrigin = 'http://localhost:3000'
+      const webOrigin = 'http://localhost:5173'
+      let login = 'first-handle'
+      t.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0]) => {
+        const url = input instanceof Request ? input.url : String(input)
+        switch (url) {
+          case 'https://github.com/login/oauth/access_token':
+            return Response.json({
+              access_token: 'fake-token',
+              token_type: 'bearer',
+              scope: 'read:user,user:email',
+            })
+          case 'https://api.github.com/user':
+            return Response.json({ id: 12345678, login, name: 'Test User', email: 'github@example.test' })
+          case 'https://api.github.com/user/emails':
+            return Response.json([{ email: 'github@example.test', verified: true, primary: true }])
+          default:
+            assert.fail('Unexpected network request during OAuth test')
+        }
+      })
+      const auth = createAuth(pool, {
+        databaseUrl: databaseUrl!,
+        port: 3000,
+        nodeEnv: 'test',
+        betterAuthUrl: apiOrigin,
+        betterAuthSecret: 'test-secret-for-mocked-oauth-flow',
+        githubClientId: 'test-client',
+        githubClientSecret: 'test-client-secret',
+        webOrigin,
+        redisUrl: 'redis://localhost:6380',
+        scanDailyLimit: 2,
+      })
+      const app = createApp({
+        checkDb: async () => true,
+        authHandler: (request) => auth.handler(request),
+        getSession: (headers) => auth.api.getSession({ headers }),
+        signOut: (headers) => auth.api.signOut({ headers, asResponse: true }),
+        apiOrigin,
+        webOrigin,
+        scans,
+      })
+
+      function cookies(response: Response) {
+        return response.headers
+          .getSetCookie()
+          .map((value) => value.split(';', 1)[0])
+          .join('; ')
+      }
+
+      async function signIn() {
+        const start = await app.request(apiOrigin + '/api/auth/sign-in/social', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Origin: webOrigin },
+          body: JSON.stringify({ provider: 'github', callbackURL: webOrigin }),
+        })
+        assert.equal(start.status, 200)
+        const { url } = (await start.json()) as { url: string }
+        const state = new URL(url).searchParams.get('state')
+        assert.ok(state)
+
+        const callback = new URL('/api/auth/callback/github', apiOrigin)
+        callback.searchParams.set('code', 'mock-code')
+        callback.searchParams.set('state', state)
+        const response = await app.request(callback, { headers: { Cookie: cookies(start) } })
+        assert.equal(response.headers.get('location'), webOrigin)
+        const headers = { Cookie: cookies(response) }
+        const me = await app.request('/api/me', { headers })
+        assert.equal(me.status, 200)
+        const { user } = (await me.json()) as {
+          user: { id: string; githubId: number; githubUsername: string }
+        }
+        assert.equal(user.githubId, 12345678)
+        assert.equal(user.githubUsername, login)
+        return { user, headers }
+      }
+
+      const first = await signIn()
+      await pool.query('UPDATE "user" SET "githubId" = NULL, "githubUsername" = NULL WHERE id = $1', [
+        first.user.id,
+      ])
+      login = 'current-handle'
+      const returning = await signIn()
+      assert.equal(returning.user.id, first.user.id)
+
+      const edit = await app.request(apiOrigin + '/api/auth/update-user', {
+        method: 'POST',
+        headers: { ...returning.headers, 'Content-Type': 'application/json', Origin: webOrigin },
+        body: JSON.stringify({ githubId: 987654, githubUsername: 'forged-handle' }),
+      })
+      assert.equal(edit.status, 400)
+    })
+
+    await t.test('concurrent requests reserve one active scan and enqueue only identifiers', async () => {
+      const results = await Promise.all(Array.from({ length: 5 }, () => scans.start('owner')))
+      const queued = results.find((result) => result.kind === 'queued')
+      assert.ok(queued)
+      assert.equal(queued.scan.status, 'pending')
+      assert.equal(results.filter((result) => result.kind === 'active').length, 4)
+      assert.deepEqual(jobs, [{ scanId: queued.scan.id, userId: 'owner' }])
+      assert.deepEqual(await scans.find('owner', queued.scan.id), queued.scan)
+      assert.equal(await scans.find('other', queued.scan.id), null)
+      await assert.rejects(pool.query("INSERT INTO scans (user_id) VALUES ('owner')"), {
+        code: '23505',
+        constraint: 'scans_one_active_per_user',
+      })
+    })
+
+    await t.test('quota counts recent scans and drops attempts outside the rolling window', async () => {
+      await pool.query("UPDATE scans SET status = 'done', finished_at = now() WHERE user_id = 'owner'")
+      assert.equal((await scans.start('owner')).kind, 'queued')
+      await pool.query("UPDATE scans SET status = 'done', finished_at = now() WHERE user_id = 'owner'")
+      assert.equal((await scans.start('owner')).kind, 'daily_limit')
+      assert.equal((await scans.start('other')).kind, 'queued')
+      await pool.query("UPDATE scans SET created_at = now() - interval '25 hours' WHERE user_id = 'owner'")
+      assert.equal((await scans.start('owner')).kind, 'queued')
+    })
+
+    await t.test('queue failure is visible and releases the active slot', async () => {
+      const failingScans = createScanService(
+        pool,
+        async () => {
+          throw new Error('Redis unavailable')
+        },
+        2,
+      )
+      const result = await failingScans.start('failed-queue')
+      assert.equal(result.kind, 'queue_unavailable')
+      assert.ok(result.scan?.finishedAt)
+      assert.equal((await scans.find('failed-queue', result.scan.id))?.status, 'failed')
+      assert.equal((await scans.start('failed-queue')).kind, 'queued')
+    })
+
+    await t.test('an interrupted dispatch expires and lets the user start again', async () => {
+      const { rows } = await pool.query<{ id: string }>(
+        `INSERT INTO scans (user_id, dispatch_expires_at)
+       VALUES ('expired-dispatch', now() - interval '1 second') RETURNING id`,
+      )
+      assert.equal((await scans.find('expired-dispatch', rows[0].id))?.status, 'failed')
+      assert.equal((await scans.start('expired-dispatch')).kind, 'queued')
+      const { rows: statuses } = await pool.query('SELECT status FROM scans WHERE id = $1', [rows[0].id])
+      assert.equal(statuses[0].status, 'failed')
+    })
+
+    await t.test('Postgres prevents duplicate GitHub PR IDs per user', async () => {
+      const insert = `INSERT INTO pull_requests (
+      user_id, github_id, repository, number, title, url, state,
+      additions, deletions, changed_files, created_at, updated_at
+    ) VALUES ($1, 'PR_1', 'example/repo', 1, 'Example',
+      'https://github.com/example/repo/pull/1', 'OPEN', 1, 0, 1, now(), now())`
+      await pool.query(insert, ['owner'])
+      await assert.rejects(pool.query(insert, ['owner']), { code: '23505' })
+      await pool.query(insert, ['other'])
+    })
+  },
+)
