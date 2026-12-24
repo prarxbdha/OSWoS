@@ -16,7 +16,8 @@
     "typecheck": "npm run build --workspace=@oswos/shared && npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "db:migrate": "npm run db:migrate --workspace=@oswos/api",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
     "oxlint": "^1.98.0",
