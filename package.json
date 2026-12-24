@@ -9,9 +9,13 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace=@oswos/web",
-    "build": "npm run build --workspaces --if-present",
+    "dev:web": "npm run dev --workspace=@oswos/web",
+    "dev:api": "npm run dev --workspace=@oswos/api",
+    "build": "npm run build --workspace=@oswos/shared && npm run build --workspace=@oswos/api && npm run build --workspace=@oswos/web",
     "lint": "oxlint",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "npm run build --workspace=@oswos/shared && npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "db:migrate": "npm run db:migrate --workspace=@oswos/api",
     "format": "prettier --write ."
   },
   "devDependencies": {

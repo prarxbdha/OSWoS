@@ -17,11 +17,15 @@ Run all commands from the repository root (npm workspaces):
 
 ```bash
 npm install
-npm run dev        # starts apps/web on http://localhost:5173
-npm run build      # runs build across workspaces (apps/web -> apps/web/dist/)
-npm run lint       # runs oxlint across the repo
-npm run typecheck  # runs typecheck across workspaces
-npm run format     # formats with Prettier
+cp .env.example .env   # set DATABASE_URL and PORT
+npm run db:migrate     # apply SQL migrations in apps/api/migrations/
+npm run dev            # starts apps/web on http://localhost:5173
+npm run dev:api        # starts apps/api on http://localhost:3000
+npm run build          # builds @oswos/shared, @oswos/api, and @oswos/web
+npm run lint           # runs oxlint across the repo
+npm run typecheck      # builds @oswos/shared and typechecks all workspaces
+npm test               # runs tests across workspaces
+npm run format         # formats with Prettier
 ```
 
 ## Layout
@@ -38,10 +42,17 @@ apps/
       lib/parseProfile.ts  profile URL -> { platform, username }
       lib/score.ts    getScore(profile): MOCK, swap for a real API call
       data/           mock leaderboard
-      types.ts
-  api/                @oswos/api — placeholder package for future backend
+      types.ts        re-exports shared types
+  api/                @oswos/api — Hono API + Postgres
+    src/
+      app.ts          Hono app factory (GET /health)
+      db.ts           pg Pool + health check
+      env.ts          env loader
+      index.ts        server entry point
+      migrate.ts      SQL migration runner
+    migrations/       versioned SQL migrations (0001_init.sql, ...)
 packages/
-  shared/             @oswos/shared — placeholder package for shared code
+  shared/             @oswos/shared — shared TypeScript types
 tsconfig.base.json    shared TypeScript compiler options
 .oxlintrc.json        shared oxlint config
 .prettierrc           shared Prettier config
