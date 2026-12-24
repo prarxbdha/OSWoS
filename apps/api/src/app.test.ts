@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { HealthResponse, MeResponse } from '@oswos/shared'
+import type { HealthResponse, MeResponse, Scan } from '@oswos/shared'
 import { createApp, type AppDeps } from './app.js'
 import { createAuthOptions, GITHUB_OAUTH_SCOPES } from './auth.js'
 import type { Env } from './env.js'
@@ -9,6 +9,7 @@ function makeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
   return {
     checkDb: async () => true,
     webOrigin: 'http://localhost:5173',
+    apiOrigin: 'http://localhost:3000',
     authHandler: async () => new Response('ok', { status: 200 }),
     getSession: async () => null,
     signOut: async () =>
@@ -19,6 +20,10 @@ function makeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
           'Set-Cookie': 'better-auth.session_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax',
         },
       }),
+    scans: {
+      start: async () => assert.fail('Unexpected scan submission'),
+      find: async () => assert.fail('Unexpected scan lookup'),
+    },
     ...overrides,
   }
 }
@@ -33,6 +38,8 @@ function makeEnv(nodeEnv: string): Env {
     githubClientId: 'test-client-id',
     githubClientSecret: 'test-client-secret',
     webOrigin: 'http://localhost:5173',
+    redisUrl: 'redis://127.0.0.1:6380',
+    scanDailyLimit: 3,
   }
 }
 
@@ -128,6 +135,88 @@ describe('POST /api/logout', () => {
     assert.equal(res.status, 200)
     assert.match(res.headers.get('set-cookie') ?? '', /HttpOnly/)
     assert.match(res.headers.get('set-cookie') ?? '', /SameSite=Lax/)
+  })
+})
+
+describe('Scan endpoints', () => {
+  const scan: Scan = {
+    id: '83ffb54c-d8d2-4479-a305-f1d8c58f4e86',
+    status: 'pending',
+    createdAt: '2026-12-24T00:00:00.000Z',
+    startedAt: null,
+    finishedAt: null,
+  }
+  const statusPath = `/api/scans/${scan.id}`
+  const getSession = async () => ({ user: { id: 'user-1', name: 'Octo Cat' } })
+
+  it('requires a session to submit or view a scan', async () => {
+    const app = createApp(makeDeps())
+    assert.equal((await app.request('/api/scans', { method: 'POST' })).status, 401)
+    assert.equal((await app.request(statusPath)).status, 401)
+  })
+
+  it('uses the session owner even if the request supplies another user ID', async () => {
+    const deps = makeDeps({ getSession })
+    deps.scans.start = async (userId) => {
+      assert.equal(userId, 'user-1')
+      return { kind: 'queued', scan }
+    }
+    const app = createApp(deps)
+    const res = await app.request('/api/scans?userId=other-user', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: deps.webOrigin },
+      body: JSON.stringify({ userId: 'other-user', accessToken: 'ignored' }),
+    })
+    assert.equal(res.status, 202)
+    assert.equal(res.headers.get('location'), statusPath)
+    assert.equal(res.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await res.json(), { scan })
+  })
+
+  it('rejects a browser request from an untrusted origin before submitting', async () => {
+    const app = createApp(makeDeps({ getSession }))
+    const res = await app.request('/api/scans', {
+      method: 'POST',
+      headers: { Origin: 'https://untrusted.example' },
+    })
+    assert.equal(res.status, 403)
+  })
+
+  it('looks up scans under the session owner and hides non-owned and malformed IDs', async () => {
+    const deps = makeDeps({ getSession })
+    const otherId = '0ac452a5-851a-4f65-8a36-ec97e01ddad0'
+    deps.scans.find = async (userId, id) => {
+      assert.equal(userId, 'user-1')
+      assert.ok(id === scan.id || id === otherId)
+      return id === scan.id ? scan : null
+    }
+    const app = createApp(deps)
+    const res = await app.request(statusPath)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { scan })
+    assert.equal((await app.request(`/api/scans/${otherId}`)).status, 404)
+    assert.equal((await app.request('/api/scans/not-a-uuid')).status, 404)
+    assert.equal((await app.request(`${statusPath}%0A`)).status, 404)
+  })
+
+  it('reports active scans, quota failures, and a failed queue submission', async () => {
+    const deps = makeDeps({ getSession })
+    const app = createApp(deps)
+    const failed = { ...scan, status: 'failed' as const, finishedAt: scan.createdAt }
+    const cases = [
+      [{ kind: 'active' }, 409, 'SCAN_ACTIVE'],
+      [{ kind: 'daily_limit' }, 429, 'SCAN_LIMIT'],
+      [{ kind: 'queue_unavailable', scan: failed }, 503, 'SCAN_QUEUE_UNAVAILABLE'],
+    ] as const
+
+    for (const [result, status, code] of cases) {
+      deps.scans.start = async () => result
+      const res = await app.request('/api/scans', { method: 'POST' })
+      assert.equal(res.status, status)
+      const body = (await res.json()) as { code: string; scan?: Scan }
+      assert.equal(body.code, code)
+      if (status === 503) assert.deepEqual(body.scan, failed)
+    }
   })
 })
 

@@ -7,6 +7,8 @@ export interface Env {
   githubClientId: string
   githubClientSecret: string
   webOrigin: string
+  redisUrl: string
+  scanDailyLimit: number
 }
 
 function requireEnv(name: string): string {
@@ -24,6 +26,17 @@ export function loadEnv(): Env {
     throw new Error(`Invalid PORT environment variable: ${rawPort}`)
   }
 
+  const redisUrl = requireEnv('REDIS_URL')
+  if (!URL.canParse(redisUrl) || !['redis:', 'rediss:'].includes(new URL(redisUrl).protocol)) {
+    throw new Error('REDIS_URL must be a valid redis:// or rediss:// URL')
+  }
+
+  const rawScanDailyLimit = process.env.SCAN_DAILY_LIMIT ?? '3'
+  const scanDailyLimit = Number(rawScanDailyLimit)
+  if (!/^\d+$/.test(rawScanDailyLimit) || !Number.isSafeInteger(scanDailyLimit) || scanDailyLimit < 1) {
+    throw new Error('SCAN_DAILY_LIMIT must be a positive integer')
+  }
+
   return {
     port,
     nodeEnv: process.env.NODE_ENV ?? 'development',
@@ -33,6 +46,8 @@ export function loadEnv(): Env {
     githubClientId: requireEnv('GITHUB_CLIENT_ID'),
     githubClientSecret: requireEnv('GITHUB_CLIENT_SECRET'),
     webOrigin: requireEnv('WEB_ORIGIN'),
+    redisUrl,
+    scanDailyLimit,
   }
 }
 

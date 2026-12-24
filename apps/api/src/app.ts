@@ -1,6 +1,9 @@
-import type { AuthUser, HealthResponse, MeResponse } from '@oswos/shared'
+import type { AuthUser, HealthResponse, MeResponse, ScanResponse } from '@oswos/shared'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import type { ScanService } from './scans.js'
+
+const scanIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 export interface SessionResult {
   user: {
@@ -15,9 +18,11 @@ export interface SessionResult {
 export interface AppDeps {
   checkDb: () => Promise<boolean>
   webOrigin: string
+  apiOrigin: string
   authHandler: (request: Request) => Promise<Response> | Response
   getSession: (headers: Headers) => Promise<SessionResult | null>
   signOut: (headers: Headers) => Promise<Response>
+  scans: ScanService
 }
 
 function toAuthUser(user: SessionResult['user']): AuthUser | null {
@@ -43,6 +48,7 @@ export function createApp(deps: AppDeps): Hono {
       credentials: true,
       allowHeaders: ['Content-Type', 'Authorization'],
       allowMethods: ['GET', 'POST', 'OPTIONS'],
+      exposeHeaders: ['Location'],
     }),
   )
 
@@ -75,6 +81,52 @@ export function createApp(deps: AppDeps): Hono {
 
   app.post('/api/logout', async (c) => {
     return deps.signOut(c.req.raw.headers)
+  })
+
+  app.post('/api/scans', async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const session = await deps.getSession(c.req.raw.headers)
+    if (!session) return c.json({ error: 'Unauthorized' }, 401)
+
+    const origin = c.req.header('Origin')
+    if (origin !== undefined && origin !== deps.webOrigin && origin !== deps.apiOrigin) {
+      return c.json({ error: 'Untrusted origin' }, 403)
+    }
+
+    const result = await deps.scans.start(session.user.id)
+    switch (result.kind) {
+      case 'active':
+        return c.json({ error: 'A scan is already active', code: 'SCAN_ACTIVE' }, 409)
+      case 'daily_limit':
+        return c.json({ error: 'Daily scan limit reached', code: 'SCAN_LIMIT' }, 429)
+      case 'queue_unavailable':
+        return c.json(
+          { error: 'Scan queue unavailable', code: 'SCAN_QUEUE_UNAVAILABLE', scan: result.scan },
+          503,
+        )
+      case 'queued': {
+        c.header('Location', `/api/scans/${result.scan.id}`)
+        const body: ScanResponse = { scan: result.scan }
+        return c.json(body, 202)
+      }
+    }
+  })
+
+  app.get('/api/scans/:id', async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const session = await deps.getSession(c.req.raw.headers)
+    if (!session) return c.json({ error: 'Unauthorized' }, 401)
+
+    const id = c.req.param('id')
+    if (id.length !== 36 || !scanIdPattern.test(id)) {
+      return c.json({ error: 'Scan not found' }, 404)
+    }
+
+    const scan = await deps.scans.find(session.user.id, id)
+    if (!scan) return c.json({ error: 'Scan not found' }, 404)
+
+    const body: ScanResponse = { scan }
+    return c.json(body, 200)
   })
 
   return app
