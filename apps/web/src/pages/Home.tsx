@@ -116,6 +116,14 @@ function ScanButton({ username, onSessionExpired }: { username: string; onSessio
       </button>
       <div role="status" className="empty:sr-only text-sm text-zinc-300">
         {scan && <p>{statusMessage[scan.status]}</p>}
+        {scan?.status === 'done' && (
+          <Link
+            to={`/result/github/${encodeURIComponent(username)}`}
+            className="mt-2 inline-block font-mono text-sm text-neon underline-offset-4 hover:underline"
+          >
+            View your score →
+          </Link>
+        )}
         {submission.status === 'tracking' && submission.retrying && (
           <p className="text-shame">{retryMessage[submission.retrying]}</p>
         )}

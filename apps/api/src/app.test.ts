@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import type { HealthResponse, MeResponse, Scan } from '@oswos/shared'
+import {
+  tierForScore,
+  type HealthResponse,
+  type MeResponse,
+  type Scan,
+  type ScoreResultResponse,
+} from '@oswos/shared'
 import { createApp, type AppDeps } from './app.js'
 import { createAuthOptions, GITHUB_OAUTH_SCOPES } from './auth.js'
 import type { Env } from './env.js'
@@ -23,6 +29,10 @@ function makeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     scans: {
       start: async () => assert.fail('Unexpected scan submission'),
       find: async () => assert.fail('Unexpected scan lookup'),
+    },
+    results: {
+      findLatestByUserId: async () => assert.fail('Unexpected result lookup by user'),
+      findLatestByGitHubUsername: async () => assert.fail('Unexpected result lookup by username'),
     },
     ...overrides,
   }
@@ -217,6 +227,88 @@ describe('Scan endpoints', () => {
       assert.equal(body.code, code)
       if (status === 503) assert.deepEqual(body.scan, failed)
     }
+  })
+})
+
+describe('Score result endpoints', () => {
+  const sampleResult = {
+    scanId: '11111111-1111-4111-8111-111111111111',
+    profile: { platform: 'github' as const, username: 'octocat' },
+    score: 84,
+    tier: tierForScore(84),
+    roast: 'Annoyingly competent.',
+    scoredAt: '2026-12-25T10:00:00.000Z',
+    metrics: {
+      prCount: 10,
+      mergedCount: 8,
+      closedCount: 1,
+      openCount: 1,
+      uniqueRepos: 4,
+      mergeRate: 0.889,
+      avgLinesChanged: 140,
+      tinyPrCount: 0,
+      emptyDescriptionCount: 0,
+      approvedReviews: 6,
+      changesRequestedReviews: 1,
+      breakdown: {
+        mergeRate: 31,
+        reach: 15,
+        substance: 20,
+        hygiene: 12,
+        reviewReception: 6,
+      },
+    },
+  }
+
+  it('requires a session for GET /api/results/me and returns 404 when no score exists', async () => {
+    const app = createApp(
+      makeDeps({
+        results: {
+          findLatestByUserId: async () => null,
+          findLatestByGitHubUsername: async () => null,
+        },
+      }),
+    )
+    assert.equal((await app.request('/api/results/me')).status, 401)
+
+    const authed = createApp(
+      makeDeps({
+        getSession: async () => ({
+          user: { id: 'owner', name: 'Owner', githubId: 1, githubUsername: 'octocat' },
+        }),
+        results: {
+          findLatestByUserId: async () => null,
+          findLatestByGitHubUsername: async () => null,
+        },
+      }),
+    )
+    assert.equal((await authed.request('/api/results/me')).status, 404)
+  })
+
+  it('returns the latest score for /api/results/me and /api/results/github/:username', async () => {
+    const app = createApp(
+      makeDeps({
+        getSession: async () => ({
+          user: { id: 'owner', name: 'Owner', githubId: 1, githubUsername: 'octocat' },
+        }),
+        results: {
+          findLatestByUserId: async (userId) => (userId === 'owner' ? sampleResult : null),
+          findLatestByGitHubUsername: async (username) =>
+            username.toLowerCase() === 'octocat' ? sampleResult : null,
+        },
+      }),
+    )
+
+    const meRes = await app.request('/api/results/me')
+    assert.equal(meRes.status, 200)
+    assert.deepEqual((await meRes.json()) as ScoreResultResponse, { result: sampleResult })
+
+    const pubRes = await app.request('/api/results/github/OctoCat')
+    assert.equal(pubRes.status, 200)
+    assert.deepEqual((await pubRes.json()) as ScoreResultResponse, { result: sampleResult })
+
+    const missRes = await app.request('/api/results/github/nobody')
+    assert.equal(missRes.status, 404)
   })
 })
 

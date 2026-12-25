@@ -1,5 +1,27 @@
+import type { ScoreResultResponse, StoredScoreResult } from '@oswos/shared'
 import type { Profile, ScoreResult } from '../types'
 import { tierForScore } from './tiers'
+
+export async function fetchGitHubScore(
+  username: string,
+  signal?: AbortSignal,
+): Promise<StoredScoreResult | null> {
+  const res = await fetch(`/api/results/github/${encodeURIComponent(username)}`, {
+    credentials: 'include',
+    signal,
+  })
+
+  if (res.status === 404) {
+    return null
+  }
+
+  if (!res.ok) {
+    throw new Error(`Failed to load score (${res.status})`)
+  }
+
+  const data = (await res.json()) as ScoreResultResponse
+  return data.result
+}
 
 const ROASTS: Record<string, string[]> = {
   npc: ['Default avatar energy.', 'Background character in their own career.'],
@@ -19,8 +41,7 @@ function hash(str: string): number {
 }
 
 /**
- * MOCK scorer: deterministic score from the username so results are stable.
- * Replace the body with a real API call later; keep the signature.
+ * MOCK scorer for non-GitHub profiles until real scoring exists for them.
  */
 export async function getScore(profile: Profile): Promise<ScoreResult> {
   await new Promise((r) => setTimeout(r, 1000))
