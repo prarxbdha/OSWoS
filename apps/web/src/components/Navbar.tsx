@@ -9,8 +9,8 @@ export default function Navbar() {
   return (
     <header className="border-b-4 border-neon">
       <nav className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-4 py-4">
-        <Link to="/" className="font-pixel text-[22px] leading-none">
-          <span className="text-neon">OS</span>WoS
+        <Link to="/" className="font-pixel text-[13px] leading-relaxed sm:text-[16px]">
+          <span className="text-neon">Open Source</span> Wall of Shame
         </Link>
         <ul className="flex gap-8 text-lg">
           {links.map((l) => (
