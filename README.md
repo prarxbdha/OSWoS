@@ -2,7 +2,7 @@
 
 Paste a GitHub or LinkedIn profile and get a 0–100 score and a rank: **NPC**, **Tutorial Hell Resident**, **Professional Slop Master**, **Commit Farmer** or **Actual Developer**.
 
-> Status: GitHub sign-in, scan queue worker, PR ingestion, and scan status UI are implemented. Scores and the leaderboard are still **mocked** until the real scorer exists.
+> Status: GitHub sign-in, queued scans, and PR scoring are implemented. The Wall of Shame uses live data from `/api/wall` and shows each GitHub user's latest completed score.
 
 ## Stack
 
@@ -58,7 +58,6 @@ apps/
       lib/scans.ts    scan submission and status polling
       lib/tiers.ts    tier names, score ranges, colors
       lib/score.ts    getScore(profile): MOCK, swap for a real API call
-      data/           mock leaderboard
       types.ts        re-exports shared types
   api/                @oswos/api — Hono API + Postgres
     src/

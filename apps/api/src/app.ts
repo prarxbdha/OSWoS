@@ -1,10 +1,18 @@
-import type { AuthUser, HealthResponse, MeResponse, ScanResponse, ScoreResultResponse } from '@oswos/shared'
+import type {
+  AuthUser,
+  HealthResponse,
+  LeaderboardResponse,
+  MeResponse,
+  ScanResponse,
+  ScoreResultResponse,
+} from '@oswos/shared'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { ResultService } from './results.js'
 import type { ScanService } from './scans.js'
 
 const scanIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+const maxLeaderboardLimit = 100
 
 export interface SessionResult {
   user: {
@@ -25,6 +33,7 @@ export interface AppDeps {
   signOut: (headers: Headers) => Promise<Response>
   scans: ScanService
   results: ResultService
+  getLeaderboard: (options: { limit: number }) => Promise<LeaderboardResponse['entries']>
 }
 
 function toAuthUser(user: SessionResult['user']): AuthUser | null {
@@ -152,6 +161,19 @@ export function createApp(deps: AppDeps): Hono {
     if (!result) return c.json({ error: 'Score not found' }, 404)
 
     const body: ScoreResultResponse = { result }
+    return c.json(body, 200)
+  })
+
+  app.get('/api/wall', async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const rawLimit = c.req.query('limit')
+    const requestedLimit = rawLimit === undefined ? maxLeaderboardLimit : Number(rawLimit)
+    if ((rawLimit !== undefined && /\D/.test(rawLimit)) || requestedLimit < 1) {
+      return c.json({ error: 'limit must be a positive integer' }, 400)
+    }
+
+    const limit = Math.min(requestedLimit, maxLeaderboardLimit)
+    const body: LeaderboardResponse = { entries: await deps.getLeaderboard({ limit }) }
     return c.json(body, 200)
   })
 

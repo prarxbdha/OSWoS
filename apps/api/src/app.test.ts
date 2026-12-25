@@ -1,15 +1,22 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { describe, it } from 'node:test'
 import {
   tierForScore,
   type HealthResponse,
+  type LeaderboardResponse,
   type MeResponse,
   type Scan,
   type ScoreResultResponse,
 } from '@oswos/shared'
+import pg from 'pg'
 import { createApp, type AppDeps } from './app.js'
 import { createAuthOptions, GITHUB_OAUTH_SCOPES } from './auth.js'
 import type { Env } from './env.js'
+import { getLeaderboard } from './leaderboard.js'
+
+const databaseUrl = process.env.DATABASE_URL
 
 function makeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
   return {
@@ -34,6 +41,7 @@ function makeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
       findLatestByUserId: async () => assert.fail('Unexpected result lookup by user'),
       findLatestByGitHubUsername: async () => assert.fail('Unexpected result lookup by username'),
     },
+    getLeaderboard: async () => assert.fail('Unexpected leaderboard lookup'),
     ...overrides,
   }
 }
@@ -310,6 +318,150 @@ describe('Score result endpoints', () => {
     const missRes = await app.request('/api/results/github/nobody')
     assert.equal(missRes.status, 404)
   })
+})
+
+describe('GET /api/wall', () => {
+  it('returns 400 for invalid limits without querying the leaderboard', async () => {
+    const app = createApp(makeDeps())
+    for (const limit of ['', '0', '-1', '1.5', 'not-a-number', '1e2']) {
+      const res = await app.request(`/api/wall?limit=${encodeURIComponent(limit)}`)
+      assert.equal(res.status, 400, `limit=${JSON.stringify(limit)}`)
+      assert.deepEqual(await res.json(), { error: 'limit must be a positive integer' })
+    }
+  })
+
+  it(
+    'serves public leaderboard data from Postgres',
+    { skip: databaseUrl ? false : 'DATABASE_URL is required for database integration tests' },
+    async (t) => {
+      const schema = `wall_test_${randomUUID().replaceAll('-', '')}`
+      const admin = new pg.Pool({ connectionString: databaseUrl })
+      const pool = new pg.Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}` })
+      t.after(async () => {
+        await pool.end()
+        try {
+          await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`)
+        } finally {
+          await admin.end()
+        }
+      })
+      await admin.query(`CREATE SCHEMA ${schema}`)
+      for (const file of ['0002_better_auth.sql', '0003_scans.sql', '0006_scan_scores.sql']) {
+        const sql = await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8')
+        await pool.query(sql)
+      }
+
+      const app = createApp(
+        makeDeps({
+          getSession: async () => assert.fail('Public leaderboard should not look up the session'),
+          getLeaderboard: (options) => getLeaderboard(pool, options),
+        }),
+      )
+
+      async function readWall(query = ''): Promise<LeaderboardResponse> {
+        const res = await app.request(`/api/wall${query}`)
+        assert.equal(res.status, 200)
+        return (await res.json()) as LeaderboardResponse
+      }
+
+      await t.test('returns an empty list without a session', async () => {
+        assert.deepEqual(await readWall(), { entries: [] })
+      })
+
+      await pool.query(`INSERT INTO "user" (id, name, email, "githubUsername") VALUES
+        ('private-id-1', 'Zulu', 'zulu@example.test', 'zulu'),
+        ('private-id-2', 'Alpha', 'alpha@example.test', 'alpha'),
+        ('private-id-3', 'Rescanned', 'rescanned@example.test', 'rescanned'),
+        ('private-id-4', 'No handle', 'no-handle@example.test', NULL)`)
+      await pool.query(`INSERT INTO "account" (id, "accountId", "providerId", "userId", "accessToken", "refreshToken")
+        VALUES ('fixture-account', '1001', 'github', 'private-id-2', 'fixture-access-token', 'fixture-refresh-token')`)
+      await pool.query(`WITH fixtures (id, user_id, scored_at, score, tier_id, roast) AS (
+        VALUES
+          ('00000000-0000-0000-0000-000000000001'::uuid, 'private-id-1', TIMESTAMPTZ '2026-01-01 00:00:00+00', 42, 'slop-master', 'Zulu verdict'),
+          ('00000000-0000-0000-0000-000000000002'::uuid, 'private-id-2', TIMESTAMPTZ '2026-01-01 00:00:00+00', 42, 'slop-master', 'Alpha verdict'),
+          ('00000000-0000-0000-0000-000000000003'::uuid, 'private-id-3', TIMESTAMPTZ '2026-01-01 00:00:00+00', 5, 'npc', 'Old verdict'),
+          ('00000000-0000-0000-0000-000000000004'::uuid, 'private-id-3', TIMESTAMPTZ '2026-01-02 00:00:00+00', 55, 'slop-master', 'Tied timestamp verdict'),
+          ('00000000-0000-0000-0000-000000000006'::uuid, 'private-id-3', TIMESTAMPTZ '2026-01-02 00:00:00+00', 85, 'actual-dev', 'Latest verdict'),
+          ('00000000-0000-0000-0000-000000000005'::uuid, 'private-id-4', TIMESTAMPTZ '2026-01-01 00:00:00+00', 0, 'npc', 'No public handle')
+      ), completed_scans AS (
+        INSERT INTO scans (id, user_id, status, created_at, finished_at, dispatch_expires_at)
+        SELECT id, user_id, 'done', scored_at, scored_at, NULL FROM fixtures
+        RETURNING id
+      )
+      INSERT INTO scan_scores (scan_id, user_id, score, tier_id, roast, pr_count, metrics, created_at)
+      SELECT id, user_id, score, tier_id, roast, 1, '{}'::jsonb, scored_at
+      FROM fixtures JOIN completed_scans USING (id)`)
+
+      await t.test('ranks scores ascending and breaks score ties by GitHub username', async () => {
+        const { entries } = await readWall()
+        assert.deepEqual(
+          entries.map(({ profile, score, rank }) => ({ username: profile.username, score, rank })),
+          [
+            { username: 'alpha', score: 42, rank: 1 },
+            { username: 'zulu', score: 42, rank: 2 },
+            { username: 'rescanned', score: 85, rank: 3 },
+          ],
+        )
+      })
+
+      await t.test('keeps the newest score after a rescan and breaks timestamp ties by scan ID', async () => {
+        const { entries } = await readWall()
+        assert.deepEqual(
+          entries.filter(({ profile }) => profile.username === 'rescanned'),
+          [
+            {
+              profile: { platform: 'github', username: 'rescanned' },
+              score: 85,
+              tier: tierForScore(85),
+              roast: 'Latest verdict',
+              rank: 3,
+            },
+          ],
+        )
+      })
+
+      await t.test('exposes only public fields and excludes sensitive fixture values', async () => {
+        const body = await readWall()
+        assert.deepEqual(Object.keys(body), ['entries'])
+        assert.equal(body.entries.length, 3)
+        for (const entry of body.entries) {
+          assert.deepEqual(Object.keys(entry).sort(), ['profile', 'rank', 'roast', 'score', 'tier'])
+          assert.deepEqual(Object.keys(entry.profile).sort(), ['platform', 'username'])
+          assert.deepEqual(entry.tier, tierForScore(entry.score))
+        }
+        const json = JSON.stringify(body)
+        for (const value of [
+          '@example.test',
+          'fixture-access-token',
+          'fixture-refresh-token',
+          'private-id-',
+        ]) {
+          assert.equal(json.includes(value), false)
+        }
+      })
+
+      await t.test('applies smaller limits and caps the default and oversized limits at 100', async () => {
+        await pool.query(`WITH extra_users AS (
+          INSERT INTO "user" (id, name, email, "githubUsername")
+          SELECT 'bulk-id-' || n, 'Bulk user', 'bulk-' || n || '@example.test', 'bulk-' || n
+          FROM generate_series(1, 101) AS numbers(n)
+          RETURNING id
+        ), completed_scans AS (
+          INSERT INTO scans (user_id, status, finished_at, dispatch_expires_at)
+          SELECT id, 'done', statement_timestamp(), NULL FROM extra_users
+          RETURNING id, user_id
+        )
+        INSERT INTO scan_scores (scan_id, user_id, score, tier_id, roast, pr_count, metrics)
+        SELECT id, user_id, 100, 'actual-dev', 'Bulk verdict', 1, '{}'::jsonb FROM completed_scans`)
+
+        const defaultResponse = await readWall()
+        assert.equal(defaultResponse.entries.length, 100)
+        assert.equal(defaultResponse.entries[99].rank, 100)
+        assert.deepEqual(await readWall('?limit=2'), { entries: defaultResponse.entries.slice(0, 2) })
+        assert.deepEqual(await readWall('?limit=101'), defaultResponse)
+      })
+    },
+  )
 })
 
 describe('createAuthOptions', () => {

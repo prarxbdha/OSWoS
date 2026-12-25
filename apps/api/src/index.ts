@@ -3,6 +3,7 @@ import { createApp } from './app.js'
 import { createAuth } from './auth.js'
 import { checkDatabase, createPool } from './db.js'
 import { loadEnv } from './env.js'
+import { getLeaderboard } from './leaderboard.js'
 import { createResultService } from './results.js'
 import { createScanQueue } from './scan-queue.js'
 import { createScanService } from './scans.js'
@@ -21,6 +22,7 @@ const app = createApp({
   signOut: (headers) => auth.api.signOut({ headers, asResponse: true }),
   scans: createScanService(pool, scanQueue.enqueue, env.scanDailyLimit),
   results: createResultService(pool),
+  getLeaderboard: (options) => getLeaderboard(pool, options),
 })
 
 const server = serve(

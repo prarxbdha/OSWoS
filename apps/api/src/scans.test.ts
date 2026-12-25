@@ -100,6 +100,7 @@ it(
         webOrigin,
         scans,
         results: createResultService(pool),
+        getLeaderboard: async () => assert.fail('Unexpected leaderboard lookup'),
       })
 
       function cookies(response: Response) {

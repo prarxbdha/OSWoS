@@ -106,6 +106,10 @@ export interface LeaderboardEntry extends ScoreResult {
   rank: number
 }
 
+export interface LeaderboardResponse {
+  entries: LeaderboardEntry[]
+}
+
 export interface HealthResponse {
   status: 'ok' | 'error'
   db: 'up' | 'down'
