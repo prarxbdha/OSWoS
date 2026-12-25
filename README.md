@@ -2,7 +2,7 @@
 
 Paste a GitHub or LinkedIn profile and get a 0–100 score and a rank: **NPC**, **Tutorial Hell Resident**, **Professional Slop Master**, **Commit Farmer** or **Actual Developer**.
 
-> Status: frontend skeleton. Scores are **mocked** (a stable hash of the username) until the real scorer exists.
+> Status: GitHub sign-in, scan queue worker, PR ingestion, and scan status UI are implemented. Scores and the leaderboard are still **mocked** until the real scorer exists.
 
 ## Stack
 
@@ -52,9 +52,11 @@ apps/
       main.tsx        router
       App.tsx         layout (navbar, outlet, footer)
       pages/          Home, Result, WallOfShame, Tiers, NotFound
-      components/     ProfileInput, ScoreCard, TierBadge, LeaderboardTable, Navbar, Footer
+      components/     ScoreCard, TierBadge, LeaderboardTable, Navbar, Footer
+      context/        AuthContext, useAuth
+      lib/auth.ts     auth API helpers (sign in, session, logout)
+      lib/scans.ts    scan submission and status polling
       lib/tiers.ts    tier names, score ranges, colors
-      lib/parseProfile.ts  profile URL -> { platform, username }
       lib/score.ts    getScore(profile): MOCK, swap for a real API call
       data/           mock leaderboard
       types.ts        re-exports shared types
@@ -80,12 +82,12 @@ tsconfig.base.json    shared TypeScript compiler options
 
 ## Routes
 
-| Path                          | Page                 |
-| ----------------------------- | -------------------- |
-| `/`                           | Hero + profile input |
-| `/result/:platform/:username` | Score card           |
-| `/wall`                       | Leaderboard          |
-| `/tiers`                      | Tier explanations    |
+| Path                          | Page                            |
+| ----------------------------- | ------------------------------- |
+| `/`                           | Hero + GitHub sign-in / Scan me |
+| `/result/:platform/:username` | Score card                      |
+| `/wall`                       | Leaderboard                     |
+| `/tiers`                      | Tier explanations               |
 
 ## Worker and Redis
 
