@@ -58,8 +58,6 @@ function makeEnv(nodeEnv: string): Env {
     webOrigin: 'http://localhost:5173',
     redisUrl: 'redis://127.0.0.1:6380',
     scanDailyLimit: 3,
-    scanIpHourlyLimit: 10,
-    trustProxy: false,
   }
 }
 
@@ -167,55 +165,46 @@ describe('Scan endpoints', () => {
     finishedAt: null,
   }
   const statusPath = `/api/scans/${scan.id}`
-  const submit = (app: ReturnType<typeof createApp>, body: unknown, headers: Record<string, string> = {}) =>
-    app.request('/api/scans', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...headers },
-      body: JSON.stringify(body),
-    })
+  const getSession = async () => ({ user: { id: 'user-1', name: 'Octo Cat' } })
 
-  it('queues a scan for the submitted GitHub username without a session', async () => {
-    const deps = makeDeps({ getSession: async () => assert.fail('Scans should not look up the session') })
-    deps.scans.start = async (username) => {
-      assert.equal(username, 'octo-cat')
+  it('requires a session to submit or view a scan', async () => {
+    const app = createApp(makeDeps())
+    assert.equal((await app.request('/api/scans', { method: 'POST' })).status, 401)
+    assert.equal((await app.request(statusPath)).status, 401)
+  })
+
+  it('uses the session owner even if the request supplies another user ID', async () => {
+    const deps = makeDeps({ getSession })
+    deps.scans.start = async (userId) => {
+      assert.equal(userId, 'user-1')
       return { kind: 'queued', scan }
     }
     const app = createApp(deps)
-    const res = await submit(app, { username: ' @octo-cat ' }, { Origin: deps.webOrigin })
+    const res = await app.request('/api/scans?userId=other-user', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: deps.webOrigin },
+      body: JSON.stringify({ userId: 'other-user', accessToken: 'ignored' }),
+    })
     assert.equal(res.status, 202)
     assert.equal(res.headers.get('location'), statusPath)
     assert.equal(res.headers.get('cache-control'), 'no-store')
     assert.deepEqual(await res.json(), { scan })
   })
 
-  it('rejects missing and malformed usernames before submitting', async () => {
-    const app = createApp(makeDeps())
-    for (const body of [{}, { username: 5 }, { username: '' }, { username: '-lead' }, { username: 'a--b' }]) {
-      const res = await submit(app, body)
-      assert.equal(res.status, 400)
-      assert.equal(((await res.json()) as { code: string }).code, 'INVALID_USERNAME')
-    }
-    assert.equal((await submit(app, { username: 'a'.repeat(40) })).status, 400)
-    assert.equal((await app.request('/api/scans', { method: 'POST' })).status, 400)
-  })
-
   it('rejects a browser request from an untrusted origin before submitting', async () => {
-    const app = createApp(makeDeps())
-    const res = await submit(app, { username: 'octocat' }, { Origin: 'https://untrusted.example' })
+    const app = createApp(makeDeps({ getSession }))
+    const res = await app.request('/api/scans', {
+      method: 'POST',
+      headers: { Origin: 'https://untrusted.example' },
+    })
     assert.equal(res.status, 403)
   })
 
-  it('throttles clients that the scan limiter turns away', async () => {
-    const app = createApp(makeDeps({ allowScan: () => false }))
-    const res = await submit(app, { username: 'octocat' })
-    assert.equal(res.status, 429)
-    assert.equal(((await res.json()) as { code: string }).code, 'SCAN_RATE_LIMIT')
-  })
-
-  it('looks up scans by ID and hides unknown and malformed IDs', async () => {
-    const deps = makeDeps({ getSession: async () => assert.fail('Scans should not look up the session') })
+  it('looks up scans under the session owner and hides non-owned and malformed IDs', async () => {
+    const deps = makeDeps({ getSession })
     const otherId = '0ac452a5-851a-4f65-8a36-ec97e01ddad0'
-    deps.scans.find = async (id) => {
+    deps.scans.find = async (userId, id) => {
+      assert.equal(userId, 'user-1')
       assert.ok(id === scan.id || id === otherId)
       return id === scan.id ? scan : null
     }
@@ -229,7 +218,7 @@ describe('Scan endpoints', () => {
   })
 
   it('reports active scans, quota failures, and a failed queue submission', async () => {
-    const deps = makeDeps()
+    const deps = makeDeps({ getSession })
     const app = createApp(deps)
     const failed = { ...scan, status: 'failed' as const, finishedAt: scan.createdAt }
     const cases = [
@@ -240,7 +229,7 @@ describe('Scan endpoints', () => {
 
     for (const [result, status, code] of cases) {
       deps.scans.start = async () => result
-      const res = await submit(app, { username: 'octocat' })
+      const res = await app.request('/api/scans', { method: 'POST' })
       assert.equal(res.status, status)
       const body = (await res.json()) as { code: string; scan?: Scan }
       assert.equal(body.code, code)
@@ -357,13 +346,7 @@ describe('GET /api/wall', () => {
         }
       })
       await admin.query(`CREATE SCHEMA ${schema}`)
-      for (const file of [
-        '0002_better_auth.sql',
-        '0003_scans.sql',
-        '0004_pull_requests.sql',
-        '0006_scan_scores.sql',
-        '0007_profiles.sql',
-      ]) {
+      for (const file of ['0002_better_auth.sql', '0003_scans.sql', '0006_scan_scores.sql']) {
         const sql = await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8')
         await pool.query(sql)
       }
@@ -390,7 +373,6 @@ describe('GET /api/wall', () => {
         ('private-id-2', 'Alpha', 'alpha@example.test', 'alpha'),
         ('private-id-3', 'Rescanned', 'rescanned@example.test', 'rescanned'),
         ('private-id-4', 'No handle', 'no-handle@example.test', NULL)`)
-      await pool.query('INSERT INTO profiles (id, github_username) SELECT id, "githubUsername" FROM "user"')
       await pool.query(`INSERT INTO "account" (id, "accountId", "providerId", "userId", "accessToken", "refreshToken")
         VALUES ('fixture-account', '1001', 'github', 'private-id-2', 'fixture-access-token', 'fixture-refresh-token')`)
       await pool.query(`WITH fixtures (id, user_id, scored_at, score, tier_id, roast) AS (
@@ -463,13 +445,10 @@ describe('GET /api/wall', () => {
           INSERT INTO "user" (id, name, email, "githubUsername")
           SELECT 'bulk-id-' || n, 'Bulk user', 'bulk-' || n || '@example.test', 'bulk-' || n
           FROM generate_series(1, 101) AS numbers(n)
-          RETURNING id, "githubUsername"
-        ), extra_profiles AS (
-          INSERT INTO profiles (id, github_username) SELECT id, "githubUsername" FROM extra_users
           RETURNING id
         ), completed_scans AS (
           INSERT INTO scans (user_id, status, finished_at, dispatch_expires_at)
-          SELECT id, 'done', statement_timestamp(), NULL FROM extra_profiles
+          SELECT id, 'done', statement_timestamp(), NULL FROM extra_users
           RETURNING id, user_id
         )
         INSERT INTO scan_scores (scan_id, user_id, score, tier_id, roast, pr_count, metrics)

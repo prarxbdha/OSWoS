@@ -1,3 +1,4 @@
+import { tierColor } from '../lib/tierArt'
 import { Link } from 'react-router'
 import type { LeaderboardEntry } from '../types'
 import TierBadge from './TierBadge'
@@ -25,7 +26,7 @@ export default function LeaderboardTable({ entries }: { entries: LeaderboardEntr
                 </Link>
                 <span className="ml-2 text-xs text-zinc-400">{e.profile.platform}</span>
               </td>
-              <td className="px-4 py-3 font-pixel text-[14px]" style={{ color: e.tier.color }}>
+              <td className="px-4 py-3 font-pixel text-[14px]" style={{ color: tierColor(e.tier) }}>
                 {e.score}
               </td>
               <td className="px-4 py-3">

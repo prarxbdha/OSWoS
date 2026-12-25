@@ -1,3 +1,4 @@
+import { tierColor } from '../lib/tierArt'
 import type { ScoreMetrics } from '@oswos/shared'
 import type { ScoreResult } from '../types'
 import TierBadge from './TierBadge'
@@ -19,13 +20,13 @@ export default function ScoreCard({ result }: { result: ScoreResult & { metrics?
       <p className="mt-4 text-sm uppercase">{profile.platform}</p>
       <h2 className="mt-2 font-pixel text-base leading-normal break-all">@{profile.username}</h2>
 
-      <div className="my-6 font-pixel text-6xl" style={{ color: tier.color }}>
+      <div className="my-6 font-pixel text-6xl" style={{ color: tierColor(tier) }}>
         {score}
         <span className="text-lg text-zinc-400">/100</span>
       </div>
 
       <div className="mb-6 h-5 w-full border-4 border-white p-0.5">
-        <div className="h-full" style={{ width: `${score}%`, backgroundColor: tier.color }} />
+        <div className="h-full" style={{ width: `${score}%`, backgroundColor: tierColor(tier) }} />
       </div>
 
       <TierBadge tier={tier} />
@@ -52,7 +53,7 @@ export default function ScoreCard({ result }: { result: ScoreResult & { metrics?
                     </span>
                   </div>
                   <div className="h-2 w-full bg-panel">
-                    <div className="h-full" style={{ width: `${pct}%`, backgroundColor: tier.color }} />
+                    <div className="h-full" style={{ width: `${pct}%`, backgroundColor: tierColor(tier) }} />
                   </div>
                 </li>
               )

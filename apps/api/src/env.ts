@@ -9,8 +9,6 @@ export interface Env {
   webOrigin: string
   redisUrl: string
   scanDailyLimit: number
-  scanIpHourlyLimit: number
-  trustProxy: boolean
 }
 
 function requireEnv(name: string): string {
@@ -39,16 +37,6 @@ export function loadEnv(): Env {
     throw new Error('SCAN_DAILY_LIMIT must be a positive integer')
   }
 
-  const rawScanIpHourlyLimit = process.env.SCAN_IP_HOURLY_LIMIT ?? '10'
-  const scanIpHourlyLimit = Number(rawScanIpHourlyLimit)
-  if (
-    !/^\d+$/.test(rawScanIpHourlyLimit) ||
-    !Number.isSafeInteger(scanIpHourlyLimit) ||
-    scanIpHourlyLimit < 1
-  ) {
-    throw new Error('SCAN_IP_HOURLY_LIMIT must be a positive integer')
-  }
-
   return {
     port,
     nodeEnv: process.env.NODE_ENV ?? 'development',
@@ -60,8 +48,6 @@ export function loadEnv(): Env {
     webOrigin: requireEnv('WEB_ORIGIN'),
     redisUrl,
     scanDailyLimit,
-    scanIpHourlyLimit,
-    trustProxy: process.env.TRUST_PROXY === 'true',
   }
 }
 

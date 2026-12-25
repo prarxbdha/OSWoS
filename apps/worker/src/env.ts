@@ -24,6 +24,9 @@ export function loadWorkerEnv() {
   return {
     ...env,
     databaseUrl: requireEnv('DATABASE_URL'),
-    githubToken: requireEnv('GITHUB_TOKEN'),
+    betterAuthUrl: requireEnv('BETTER_AUTH_URL'),
+    betterAuthSecret: requireEnv('BETTER_AUTH_SECRET'),
+    githubClientId: requireEnv('GITHUB_CLIENT_ID'),
+    githubClientSecret: requireEnv('GITHUB_CLIENT_SECRET'),
   }
 }

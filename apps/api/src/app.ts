@@ -6,14 +6,13 @@ import type {
   ScanResponse,
   ScoreResultResponse,
 } from '@oswos/shared'
-import { Hono, type Context } from 'hono'
+import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { ResultService } from './results.js'
 import type { ScanService } from './scans.js'
 
 const scanIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const maxLeaderboardLimit = 100
-const githubUsernamePattern = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i
 
 export interface SessionResult {
   user: {
@@ -33,8 +32,6 @@ export interface AppDeps {
   getSession: (headers: Headers) => Promise<SessionResult | null>
   signOut: (headers: Headers) => Promise<Response>
   scans: ScanService
-  /** Per-client throttle for scan requests. Omit to allow every request. */
-  allowScan?: (c: Context) => boolean
   results: ResultService
   getLeaderboard: (options: { limit: number }) => Promise<LeaderboardResponse['entries']>
 }
@@ -99,21 +96,15 @@ export function createApp(deps: AppDeps): Hono {
 
   app.post('/api/scans', async (c) => {
     c.header('Cache-Control', 'no-store')
+    const session = await deps.getSession(c.req.raw.headers)
+    if (!session) return c.json({ error: 'Unauthorized' }, 401)
+
     const origin = c.req.header('Origin')
     if (origin !== undefined && origin !== deps.webOrigin && origin !== deps.apiOrigin) {
       return c.json({ error: 'Untrusted origin' }, 403)
     }
 
-    const body = (await c.req.json().catch(() => null)) as { username?: unknown } | null
-    const username = typeof body?.username === 'string' ? body.username.trim().replace(/^@/, '') : ''
-    if (!githubUsernamePattern.test(username)) {
-      return c.json({ error: 'Invalid GitHub username', code: 'INVALID_USERNAME' }, 400)
-    }
-    if (deps.allowScan && !deps.allowScan(c)) {
-      return c.json({ error: 'Too many scan requests', code: 'SCAN_RATE_LIMIT' }, 429)
-    }
-
-    const result = await deps.scans.start(username)
+    const result = await deps.scans.start(session.user.id)
     switch (result.kind) {
       case 'active':
         return c.json({ error: 'A scan is already active', code: 'SCAN_ACTIVE' }, 409)
@@ -134,12 +125,15 @@ export function createApp(deps: AppDeps): Hono {
 
   app.get('/api/scans/:id', async (c) => {
     c.header('Cache-Control', 'no-store')
+    const session = await deps.getSession(c.req.raw.headers)
+    if (!session) return c.json({ error: 'Unauthorized' }, 401)
+
     const id = c.req.param('id')
     if (id.length !== 36 || !scanIdPattern.test(id)) {
       return c.json({ error: 'Scan not found' }, 404)
     }
 
-    const scan = await deps.scans.find(id)
+    const scan = await deps.scans.find(session.user.id, id)
     if (!scan) return c.json({ error: 'Scan not found' }, 404)
 
     const body: ScanResponse = { scan }

@@ -134,20 +134,6 @@ it('reads one page as the token owner and maps PRs, reviews, and both types of c
   })
 })
 
-it('scans a named profile by login instead of the token owner', async () => {
-  const result = await fetchPullRequestPage(testToken, {
-    login: 'octo-cat',
-    request: async (_, init) => {
-      const { query, variables } = queryRequest(init)
-      assert.deepEqual(variables, { login: 'octo-cat', after: null })
-      assert.match(query, /query UserPullRequests\(\$login: String!, \$after: String\)/)
-      assert.match(query, /viewer: user\(login: \$login\)\s*\{/)
-      return viewerPage([])
-    },
-  })
-  assert.deepEqual(result.pullRequests, [])
-})
-
 it('returns an empty page when GitHub returns no PR nodes', async () => {
   const result = await fetchPullRequestPage(testToken, { request: async () => viewerPage([]) })
   assert.deepEqual(result, { pullRequests: [], pageInfo: lastPage })

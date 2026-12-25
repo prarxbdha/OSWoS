@@ -34,10 +34,10 @@ export function createResultService(pool: pg.Pool): ResultService {
   return {
     async findLatestByUserId(userId) {
       const { rows } = await pool.query<ScoreRow>(
-        `SELECT s.scan_id, p.github_username, s.score, s.roast, s.metrics, s.created_at
+        `SELECT s.scan_id, u."githubUsername" AS github_username, s.score, s.roast, s.metrics, s.created_at
          FROM scan_scores s
-         JOIN profiles p ON p.id = s.user_id
-         WHERE s.user_id = $1 AND p.github_username IS NOT NULL
+         JOIN "user" u ON u.id = s.user_id
+         WHERE s.user_id = $1 AND u."githubUsername" IS NOT NULL
          ORDER BY s.created_at DESC
          LIMIT 1`,
         [userId],
@@ -47,10 +47,10 @@ export function createResultService(pool: pg.Pool): ResultService {
 
     async findLatestByGitHubUsername(username) {
       const { rows } = await pool.query<ScoreRow>(
-        `SELECT s.scan_id, p.github_username, s.score, s.roast, s.metrics, s.created_at
+        `SELECT s.scan_id, u."githubUsername" AS github_username, s.score, s.roast, s.metrics, s.created_at
          FROM scan_scores s
-         JOIN profiles p ON p.id = s.user_id
-         WHERE LOWER(p.github_username) = LOWER($1)
+         JOIN "user" u ON u.id = s.user_id
+         WHERE LOWER(u."githubUsername") = LOWER($1)
          ORDER BY s.created_at DESC
          LIMIT 1`,
         [username],

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { TIER_ART } from '../lib/tierArt'
+import { TIER_ART, tierColor } from '../lib/tierArt'
 import { TIERS } from '../lib/tiers'
 import TierFrame from './TierFrame'
 
@@ -12,7 +12,11 @@ export default function TierGallery({ heading: Heading = 'h2' }: { heading?: 'h1
       <div className="mt-12">
         <div aria-hidden className="flex gap-1 border-4 border-white p-1">
           {TIERS.map((t) => (
-            <div key={t.id} className="h-5" style={{ flex: t.max - t.min + 1, backgroundColor: t.color }} />
+            <div
+              key={t.id}
+              className="h-5"
+              style={{ flex: t.max - t.min + 1, backgroundColor: tierColor(t) }}
+            />
           ))}
         </div>
         <div className="mt-3 flex justify-between font-pixel text-[14px]">
@@ -32,7 +36,7 @@ export default function TierGallery({ heading: Heading = 'h2' }: { heading?: 'h1
             <span className="text-lg leading-none">
               {t.min}–{t.max}
             </span>
-            <h3 className="max-w-56 font-pixel text-[15px] leading-relaxed" style={{ color: t.color }}>
+            <h3 className="max-w-56 font-pixel text-[15px] leading-relaxed" style={{ color: tierColor(t) }}>
               {t.name}
             </h3>
             {TIER_ART[t.id] && <p className="max-w-56 text-lg">“{TIER_ART[t.id].tagline}”</p>}

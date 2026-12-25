@@ -25,10 +25,10 @@ export async function getLeaderboard(
     `SELECT github_username, score, roast
      FROM (
        SELECT DISTINCT ON (s.user_id)
-         s.user_id, p.github_username, s.score, s.roast
+         s.user_id, u."githubUsername" AS github_username, s.score, s.roast
        FROM scan_scores s
-       JOIN profiles p ON p.id = s.user_id
-       WHERE p.github_username IS NOT NULL
+       JOIN "user" u ON u.id = s.user_id
+       WHERE u."githubUsername" IS NOT NULL
        ORDER BY s.user_id, s.created_at DESC, s.scan_id DESC
      ) AS latest
      ORDER BY score ASC, github_username ASC, user_id ASC

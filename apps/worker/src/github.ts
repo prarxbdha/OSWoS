@@ -52,19 +52,6 @@ const viewerPullRequestsQuery = `
   }
 `
 
-// Same shape as the viewer query, for scanning a public profile by login.
-const userPullRequestsQuery = viewerPullRequestsQuery
-  .replace(
-    'query ViewerPullRequests($after: String)',
-    'query UserPullRequests($login: String!, $after: String)',
-  )
-  .replace('viewer {', 'viewer: user(login: $login) {')
-
-export type FetchPullRequestOptions = GitHubClientOptions & {
-  /** GitHub login to scan. Without it, the token owner is scanned. */
-  login?: string
-}
-
 const pullRequestReviewsQuery = `
   query PullRequestReviews($id: ID!, $after: String!) {
     node(id: $id) {
@@ -189,11 +176,10 @@ function nextCursor(pageInfo: PageInfo, seen: Set<string>): string | null {
 async function readPullRequestPage(
   graphql: GitHubRequest,
   after: string | null,
-  login?: string,
 ): Promise<GitHubPullRequestPage> {
   const { viewer } = await graphql<{
     viewer?: { id: string; pullRequests: Connection<PullRequestNode> } | null
-  }>(login ? userPullRequestsQuery : viewerPullRequestsQuery, login ? { login, after } : { after })
+  }>(viewerPullRequestsQuery, { after })
   const connection = viewer?.pullRequests
   if (typeof viewer?.id !== 'string' || !validConnection(connection)) {
     throw new Error('GitHub GraphQL response is missing pull request data')
@@ -216,9 +202,9 @@ async function readPullRequestPage(
 
 export function fetchPullRequestPage(
   accessToken: string,
-  options: FetchPullRequestOptions = {},
+  options: GitHubClientOptions = {},
 ): Promise<GitHubPullRequestPage> {
-  return readPullRequestPage(createGitHubRequest(accessToken, options), null, options.login)
+  return readPullRequestPage(createGitHubRequest(accessToken, options), null)
 }
 
 async function collectConnection<T extends { id: string }>(
@@ -277,7 +263,7 @@ async function collectPullRequestDetails(
 
 export async function fetchRecentPullRequests(
   accessToken: string,
-  options: FetchPullRequestOptions = {},
+  options: GitHubClientOptions = {},
 ): Promise<GitHubPullRequestDetails[]> {
   const graphql = createGitHubRequest(accessToken, options)
   const seen = new Set<string>()
@@ -286,7 +272,7 @@ export async function fetchRecentPullRequests(
 
   // Count distinct eligible PRs rather than counting the unfiltered page size.
   do {
-    const page = await readPullRequestPage(graphql, after, options.login)
+    const page = await readPullRequestPage(graphql, after)
     for (const pr of page.pullRequests) {
       if (!selected.has(pr.githubId)) selected.set(pr.githubId, pr)
       if (selected.size === MAX_PULL_REQUESTS) break

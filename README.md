@@ -2,7 +2,7 @@
 
 Paste a GitHub or LinkedIn profile and get a 0–100 score and a rank: **NPC**, **Tutorial Hell Resident**, **Professional Slop Master**, **Commit Farmer** or **Actual Developer**.
 
-> Status: Type a GitHub username to queue a scan; PR scoring is implemented. GitHub sign-in is switched off but its code is kept. The Wall of Shame uses live data from `/api/wall` and shows each GitHub user's latest completed score.
+> Status: GitHub sign-in, queued scans, and PR scoring are implemented. The Wall of Shame uses live data from `/api/wall` and shows each GitHub user's latest completed score.
 
 ## Stack
 
@@ -17,7 +17,7 @@ Run all commands from the repository root (npm workspaces):
 
 ```bash
 npm install
-cp .env.example .env   # set DATABASE_URL, GITHUB_TOKEN, Better Auth, and GitHub OAuth vars
+cp .env.example .env   # set DATABASE_URL, Better Auth, and GitHub OAuth vars
 npm run db:migrate     # apply SQL migrations in apps/api/migrations/
 npm run dev            # starts apps/web on http://localhost:5173
 npm run dev:api        # starts apps/api on http://localhost:3000
@@ -28,20 +28,7 @@ npm test               # runs tests across workspaces
 npm run format         # formats with Prettier
 ```
 
-## GitHub token for scans
-
-Scans read public pull requests for whichever username is typed in, using one server-side token.
-
-1. Go to **GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens**.
-2. Create a token with **Public repositories (read-only)** access and no extra permissions.
-3. Put it in `.env` as `GITHUB_TOKEN`. Only the worker reads it.
-
-One username can be scanned `SCAN_DAILY_LIMIT` times per 24 hours, and one IP address can request
-`SCAN_IP_HOURLY_LIMIT` scans per hour. Set `TRUST_PROXY=true` when the API sits behind a reverse proxy.
-
 ## GitHub OAuth Setup
-
-Sign-in is switched off in the web app, but the API still mounts Better Auth, so these values are still required.
 
 1. Go to **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**.
 2. Set:
@@ -94,12 +81,12 @@ tsconfig.base.json    shared TypeScript compiler options
 
 ## Routes
 
-| Path                          | Page                        |
-| ----------------------------- | --------------------------- |
-| `/`                           | Hero + GitHub username scan |
-| `/result/:platform/:username` | Score card                  |
-| `/wall`                       | Leaderboard                 |
-| `/tiers`                      | Tier explanations           |
+| Path                          | Page                            |
+| ----------------------------- | ------------------------------- |
+| `/`                           | Hero + GitHub sign-in / Scan me |
+| `/result/:platform/:username` | Score card                      |
+| `/wall`                       | Leaderboard                     |
+| `/tiers`                      | Tier explanations               |
 
 ## Worker and Redis
 
