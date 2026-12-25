@@ -1,20 +1,65 @@
-import type { Scan } from '@oswos/shared'
-import { useState } from 'react'
+import type { Scan, ScanStatus } from '@oswos/shared'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../context/useAuth'
-import { startScan } from '../lib/scans'
+import { fetchScan, isScanActive, startScan } from '../lib/scans'
 
-type Submission = { status: 'idle' | 'submitting' | 'error' } | { status: 'queued'; scan: Scan }
+const pollIntervalMs = 2_000
+const statusRequestTimeoutMs = 10_000
+
+const statusMessage: Record<ScanStatus, string> = {
+  pending: 'Scan queued.',
+  running: 'Scan running…',
+  done: 'Scan complete.',
+  failed: 'Scan failed. You can try again.',
+}
+
+type Submission =
+  { status: 'idle' | 'submitting' | 'error' } | { status: 'tracking'; scan: Scan; refreshFailed: boolean }
 
 function ScanButton({ username }: { username: string }) {
   const [submission, setSubmission] = useState<Submission>({ status: 'idle' })
   const submitting = submission.status === 'submitting'
+  const scan = submission.status === 'tracking' ? submission.scan : null
+  const activeScanId = scan && isScanActive(scan.status) ? scan.id : null
+
+  useEffect(() => {
+    if (activeScanId === null) return
+
+    const scanId = activeScanId
+    const controller = new AbortController()
+    let timeout = window.setTimeout(() => void poll(), pollIntervalMs)
+
+    async function poll() {
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(statusRequestTimeoutMs)])
+        const updated = await fetchScan(scanId, signal)
+        if (controller.signal.aborted) return
+
+        setSubmission({ status: 'tracking', scan: updated, refreshFailed: false })
+        if (!isScanActive(updated.status)) return
+      } catch {
+        if (controller.signal.aborted) return
+
+        setSubmission((current) =>
+          current.status === 'tracking' ? { ...current, refreshFailed: true } : current,
+        )
+      }
+
+      timeout = window.setTimeout(() => void poll(), pollIntervalMs)
+    }
+
+    return () => {
+      window.clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [activeScanId])
 
   async function submitScan() {
     setSubmission({ status: 'submitting' })
     try {
       const scan = await startScan()
-      setSubmission({ status: 'queued', scan })
+      setSubmission({ status: 'tracking', scan, refreshFailed: false })
     } catch {
       setSubmission({ status: 'error' })
     }
@@ -28,13 +73,16 @@ function ScanButton({ username }: { username: string }) {
       <button
         type="button"
         onClick={() => void submitScan()}
-        disabled={submitting}
-        className="rounded-lg bg-shame px-6 py-3 font-semibold text-white transition enabled:hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+        disabled={submitting || activeScanId !== null}
+        className="rounded-lg bg-shame px-6 py-3 font-semibold text-white transition enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {submitting ? 'Submitting…' : 'Scan me'}
       </button>
       <div role="status" className="empty:sr-only text-sm text-zinc-300">
-        {submission.status === 'queued' ? 'Scan queued.' : null}
+        {scan && <p>{statusMessage[scan.status]}</p>}
+        {submission.status === 'tracking' && submission.refreshFailed && (
+          <p className="text-shame">Could not refresh scan status. Retrying…</p>
+        )}
       </div>
       {submission.status === 'error' && (
         <p role="alert" className="text-sm text-shame">
