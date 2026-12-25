@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ScanJobData } from '@oswos/shared'
 import type pg from 'pg'
 import { fetchRecentPullRequests, type GitHubPullRequestDetails } from './github.js'
+import { scorePullRequests } from './scorer.js'
 
 const scanIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
@@ -42,27 +43,52 @@ async function savePullRequests(
       [scanId, userId, attemptId],
     )
     if (completion.rowCount) {
+      if (pullRequests.length > 0) {
+        await client.query(
+          `INSERT INTO pull_requests (
+             user_id, github_id, repository, number, title, url, state, description, additions,
+             deletions, changed_files, created_at, updated_at, closed_at, merged_at, reviews, comments
+           )
+           SELECT $1, "githubId", repository, number, title, url, state, description, additions,
+             deletions, "changedFiles", "createdAt", "updatedAt", "closedAt", "mergedAt", reviews, comments
+           FROM jsonb_to_recordset($2::jsonb) AS pr(
+             "githubId" text, repository text, number integer, title text, url text, state text,
+             description text, additions integer, deletions integer, "changedFiles" integer,
+             "createdAt" timestamptz, "updatedAt" timestamptz, "closedAt" timestamptz,
+             "mergedAt" timestamptz, reviews jsonb, comments jsonb
+           )
+           ON CONFLICT (user_id, github_id) DO UPDATE SET
+             repository = EXCLUDED.repository, number = EXCLUDED.number, title = EXCLUDED.title,
+             url = EXCLUDED.url, state = EXCLUDED.state, description = EXCLUDED.description,
+             additions = EXCLUDED.additions, deletions = EXCLUDED.deletions,
+             changed_files = EXCLUDED.changed_files, created_at = EXCLUDED.created_at,
+             updated_at = EXCLUDED.updated_at, closed_at = EXCLUDED.closed_at,
+             merged_at = EXCLUDED.merged_at, reviews = EXCLUDED.reviews, comments = EXCLUDED.comments`,
+          [userId, JSON.stringify(pullRequests)],
+        )
+      }
+
+      const { rows: users } = await client.query<{ githubUsername: string | null }>(
+        `SELECT "githubUsername" FROM "user" WHERE id = $1`,
+        [userId],
+      )
+      const computed = scorePullRequests(pullRequests, users[0]?.githubUsername)
       await client.query(
-        `INSERT INTO pull_requests (
-           user_id, github_id, repository, number, title, url, state, description, additions,
-           deletions, changed_files, created_at, updated_at, closed_at, merged_at, reviews, comments
-         )
-         SELECT $1, "githubId", repository, number, title, url, state, description, additions,
-           deletions, "changedFiles", "createdAt", "updatedAt", "closedAt", "mergedAt", reviews, comments
-         FROM jsonb_to_recordset($2::jsonb) AS pr(
-           "githubId" text, repository text, number integer, title text, url text, state text,
-           description text, additions integer, deletions integer, "changedFiles" integer,
-           "createdAt" timestamptz, "updatedAt" timestamptz, "closedAt" timestamptz,
-           "mergedAt" timestamptz, reviews jsonb, comments jsonb
-         )
-         ON CONFLICT (user_id, github_id) DO UPDATE SET
-           repository = EXCLUDED.repository, number = EXCLUDED.number, title = EXCLUDED.title,
-           url = EXCLUDED.url, state = EXCLUDED.state, description = EXCLUDED.description,
-           additions = EXCLUDED.additions, deletions = EXCLUDED.deletions,
-           changed_files = EXCLUDED.changed_files, created_at = EXCLUDED.created_at,
-           updated_at = EXCLUDED.updated_at, closed_at = EXCLUDED.closed_at,
-           merged_at = EXCLUDED.merged_at, reviews = EXCLUDED.reviews, comments = EXCLUDED.comments`,
-        [userId, JSON.stringify(pullRequests)],
+        `INSERT INTO scan_scores (scan_id, user_id, score, tier_id, roast, pr_count, metrics)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+         ON CONFLICT (scan_id) DO UPDATE SET
+           score = EXCLUDED.score, tier_id = EXCLUDED.tier_id, roast = EXCLUDED.roast,
+           pr_count = EXCLUDED.pr_count, metrics = EXCLUDED.metrics,
+           created_at = statement_timestamp()`,
+        [
+          scanId,
+          userId,
+          computed.score,
+          computed.tier.id,
+          computed.roast,
+          computed.metrics.prCount,
+          JSON.stringify(computed.metrics),
+        ],
       )
     }
     await client.query('COMMIT')

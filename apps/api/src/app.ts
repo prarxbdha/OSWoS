@@ -1,6 +1,7 @@
-import type { AuthUser, HealthResponse, MeResponse, ScanResponse } from '@oswos/shared'
+import type { AuthUser, HealthResponse, MeResponse, ScanResponse, ScoreResultResponse } from '@oswos/shared'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import type { ResultService } from './results.js'
 import type { ScanService } from './scans.js'
 
 const scanIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
@@ -23,6 +24,7 @@ export interface AppDeps {
   getSession: (headers: Headers) => Promise<SessionResult | null>
   signOut: (headers: Headers) => Promise<Response>
   scans: ScanService
+  results: ResultService
 }
 
 function toAuthUser(user: SessionResult['user']): AuthUser | null {
@@ -126,6 +128,30 @@ export function createApp(deps: AppDeps): Hono {
     if (!scan) return c.json({ error: 'Scan not found' }, 404)
 
     const body: ScanResponse = { scan }
+    return c.json(body, 200)
+  })
+
+  app.get('/api/results/me', async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const session = await deps.getSession(c.req.raw.headers)
+    if (!session) return c.json({ error: 'Unauthorized' }, 401)
+
+    const result = await deps.results.findLatestByUserId(session.user.id)
+    if (!result) return c.json({ error: 'Score not found' }, 404)
+
+    const body: ScoreResultResponse = { result }
+    return c.json(body, 200)
+  })
+
+  app.get('/api/results/github/:username', async (c) => {
+    c.header('Cache-Control', 'no-store')
+    const username = c.req.param('username').trim()
+    if (!username) return c.json({ error: 'Score not found' }, 404)
+
+    const result = await deps.results.findLatestByGitHubUsername(username)
+    if (!result) return c.json({ error: 'Score not found' }, 404)
+
+    const body: ScoreResultResponse = { result }
     return c.json(body, 200)
   })
 

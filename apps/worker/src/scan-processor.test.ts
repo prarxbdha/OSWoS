@@ -61,6 +61,7 @@ it(
       '0003_scans.sql',
       '0004_pull_requests.sql',
       '0005_scan_processing.sql',
+      '0006_scan_scores.sql',
     ]) {
       const sql = await readFile(new URL(`../../api/migrations/${file}`, import.meta.url), 'utf8')
       await pool.query(sql)
@@ -133,6 +134,13 @@ it(
       assert.deepEqual(rows, [
         { user_id: actor, github_id: pr.githubId, title: 'Updated title', reviews: [], comments: [] },
       ])
+      const { rows: scores } = await pool.query<{ scan_id: string; score: number; pr_count: number }>(
+        'SELECT scan_id, score, pr_count FROM scan_scores WHERE scan_id = $1',
+        [job.scanId],
+      )
+      assert.equal(scores.length, 1)
+      assert.equal(scores[0].pr_count, 1)
+      assert.ok(scores[0].score >= 0 && scores[0].score <= 100)
       assert.equal(calls, 2)
     })
 
@@ -181,6 +189,10 @@ it(
       assert.equal(await scanStatus(job), 'failed')
       const { rows } = await pool.query('SELECT title FROM pull_requests')
       assert.deepEqual(rows, [{ title: 'Updated title' }])
+      const { rows: scores } = await pool.query('SELECT scan_id FROM scan_scores WHERE scan_id = $1', [
+        job.scanId,
+      ])
+      assert.equal(scores.length, 0)
     })
 
     await t.test('a superseded worker cannot overwrite a later delivery', async () => {

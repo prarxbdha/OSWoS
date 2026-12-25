@@ -8,6 +8,7 @@ import pg from 'pg'
 import { createApp } from './app.js'
 import { createAuth } from './auth.js'
 import { encryptExistingGitHubTokens } from './encrypt-github-tokens.js'
+import { createResultService } from './results.js'
 import { createScanService } from './scans.js'
 
 const databaseUrl = process.env.DATABASE_URL
@@ -38,6 +39,7 @@ it(
       '0003_scans.sql',
       '0004_pull_requests.sql',
       '0005_scan_processing.sql',
+      '0006_scan_scores.sql',
     ]) {
       const sql = await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8')
       await pool.query(sql)
@@ -97,6 +99,7 @@ it(
         apiOrigin,
         webOrigin,
         scans,
+        results: createResultService(pool),
       })
 
       function cookies(response: Response) {
