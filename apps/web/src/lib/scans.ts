@@ -1,47 +1,75 @@
 import type { Scan, ScanResponse, ScanStatus } from '@oswos/shared'
 
+export type ScanFailure =
+  'session' | 'forbidden' | 'missing' | 'active' | 'limit' | 'unavailable' | 'connection' | 'unexpected'
+
+const failureByStatus: Partial<Record<number, ScanFailure>> = {
+  401: 'session',
+  403: 'forbidden',
+  404: 'missing',
+  409: 'active',
+  429: 'limit',
+}
+
+class ScanRequestError extends Error {
+  readonly reason: ScanFailure
+
+  constructor(reason: ScanFailure) {
+    super(reason)
+    this.reason = reason
+  }
+}
+
+export function scanFailure(error: unknown): ScanFailure {
+  return error instanceof ScanRequestError ? error.reason : 'unexpected'
+}
+
 export function isScanActive(status: ScanStatus): boolean {
   return status === 'pending' || status === 'running'
 }
 
-async function readScan(response: Response): Promise<Scan> {
-  const result = (await response.json()) as ScanResponse
+async function requestScan(path: string, method: 'GET' | 'POST', signal: AbortSignal): Promise<Scan> {
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
+  let response: Response
+  try {
+    response = await fetch(path, { method, credentials: 'include', signal: requestSignal })
+  } catch {
+    throw new ScanRequestError('connection')
+  }
+
+  if (response.status !== (method === 'POST' ? 202 : 200)) {
+    throw new ScanRequestError(
+      failureByStatus[response.status] ?? (response.status >= 500 ? 'unavailable' : 'unexpected'),
+    )
+  }
+
+  let result: ScanResponse
+  try {
+    result = (await response.json()) as ScanResponse
+  } catch (error) {
+    throw new ScanRequestError(
+      error instanceof TypeError || requestSignal.aborted ? 'connection' : 'unexpected',
+    )
+  }
+
   const scan = result?.scan
   if (typeof scan?.id !== 'string' || !scan.id) {
-    throw new Error('Scan response is missing its ID')
+    throw new ScanRequestError('unexpected')
   }
   if (!isScanActive(scan.status) && scan.status !== 'done' && scan.status !== 'failed') {
-    throw new Error('Scan response has an invalid status')
+    throw new ScanRequestError('unexpected')
   }
   return scan
 }
 
-export async function startScan(): Promise<Scan> {
-  const response = await fetch('/api/scans', {
-    method: 'POST',
-    credentials: 'include',
-  })
-
-  if (response.status !== 202) {
-    throw new Error(`Scan submission failed (${response.status})`)
-  }
-
-  return readScan(response)
+export function startScan(signal: AbortSignal): Promise<Scan> {
+  return requestScan('/api/scans', 'POST', signal)
 }
 
 export async function fetchScan(id: string, signal: AbortSignal): Promise<Scan> {
-  const response = await fetch(`/api/scans/${encodeURIComponent(id)}`, {
-    credentials: 'include',
-    signal,
-  })
-
-  if (!response.ok) {
-    throw new Error(`Scan status lookup failed (${response.status})`)
-  }
-
-  const scan = await readScan(response)
+  const scan = await requestScan(`/api/scans/${encodeURIComponent(id)}`, 'GET', signal)
   if (scan.id !== id) {
-    throw new Error('Scan response has an unexpected ID')
+    throw new ScanRequestError('unexpected')
   }
   return scan
 }

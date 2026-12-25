@@ -1,11 +1,10 @@
 import type { Scan, ScanStatus } from '@oswos/shared'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../context/useAuth'
-import { fetchScan, isScanActive, startScan } from '../lib/scans'
+import { fetchScan, isScanActive, scanFailure, startScan, type ScanFailure } from '../lib/scans'
 
 const pollIntervalMs = 2_000
-const statusRequestTimeoutMs = 10_000
 
 const statusMessage: Record<ScanStatus, string> = {
   pending: 'Scan queued.',
@@ -14,14 +13,37 @@ const statusMessage: Record<ScanStatus, string> = {
   failed: 'Scan failed. You can try again.',
 }
 
-type Submission =
-  { status: 'idle' | 'submitting' | 'error' } | { status: 'tracking'; scan: Scan; refreshFailed: boolean }
+const sessionExpiredMessage = 'Your session expired. Sign in with GitHub again.'
 
-function ScanButton({ username }: { username: string }) {
+const failureMessage: Record<ScanFailure, string> = {
+  session: sessionExpiredMessage,
+  forbidden: 'Access to the scan was denied.',
+  missing: 'This scan could not be found.',
+  active: 'You already have a scan in progress. Wait for it to finish before starting another.',
+  limit: 'You reached your scan limit for the last 24 hours. Try again later.',
+  unavailable: 'The scan service is temporarily unavailable. Try again in a moment.',
+  connection: 'Could not confirm the scan. Check your connection and try again.',
+  unexpected: 'The scan request could not be completed. Try again.',
+}
+
+const retryMessage = {
+  connection: 'Lost connection while checking scan status. Retrying…',
+  unavailable: 'The scan service is temporarily unavailable. Retrying…',
+}
+
+type Submission =
+  | { status: 'idle' | 'submitting' }
+  | { status: 'error'; reason: ScanFailure }
+  | { status: 'tracking'; scan: Scan; retrying?: keyof typeof retryMessage }
+
+function ScanButton({ username, onSessionExpired }: { username: string; onSessionExpired: () => void }) {
   const [submission, setSubmission] = useState<Submission>({ status: 'idle' })
+  const submitRequest = useRef<AbortController | null>(null)
   const submitting = submission.status === 'submitting'
   const scan = submission.status === 'tracking' ? submission.scan : null
   const activeScanId = scan && isScanActive(scan.status) ? scan.id : null
+
+  useEffect(() => () => submitRequest.current?.abort(), [])
 
   useEffect(() => {
     if (activeScanId === null) return
@@ -32,17 +54,23 @@ function ScanButton({ username }: { username: string }) {
 
     async function poll() {
       try {
-        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(statusRequestTimeoutMs)])
-        const updated = await fetchScan(scanId, signal)
+        const updated = await fetchScan(scanId, controller.signal)
         if (controller.signal.aborted) return
 
-        setSubmission({ status: 'tracking', scan: updated, refreshFailed: false })
+        setSubmission({ status: 'tracking', scan: updated })
         if (!isScanActive(updated.status)) return
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) return
+
+        const reason = scanFailure(error)
+        if (reason !== 'connection' && reason !== 'unavailable') {
+          setSubmission({ status: 'error', reason })
+          if (reason === 'session') onSessionExpired()
+          return
+        }
 
         setSubmission((current) =>
-          current.status === 'tracking' ? { ...current, refreshFailed: true } : current,
+          current.status === 'tracking' ? { ...current, retrying: reason } : current,
         )
       }
 
@@ -53,15 +81,23 @@ function ScanButton({ username }: { username: string }) {
       window.clearTimeout(timeout)
       controller.abort()
     }
-  }, [activeScanId])
+  }, [activeScanId, onSessionExpired])
 
   async function submitScan() {
+    const controller = new AbortController()
+    submitRequest.current = controller
     setSubmission({ status: 'submitting' })
     try {
-      const scan = await startScan()
-      setSubmission({ status: 'tracking', scan, refreshFailed: false })
-    } catch {
-      setSubmission({ status: 'error' })
+      const scan = await startScan(controller.signal)
+      if (!controller.signal.aborted) setSubmission({ status: 'tracking', scan })
+    } catch (error) {
+      if (controller.signal.aborted) return
+
+      const reason = scanFailure(error)
+      setSubmission({ status: 'error', reason })
+      if (reason === 'session') onSessionExpired()
+    } finally {
+      submitRequest.current = null
     }
   }
 
@@ -80,13 +116,13 @@ function ScanButton({ username }: { username: string }) {
       </button>
       <div role="status" className="empty:sr-only text-sm text-zinc-300">
         {scan && <p>{statusMessage[scan.status]}</p>}
-        {submission.status === 'tracking' && submission.refreshFailed && (
-          <p className="text-shame">Could not refresh scan status. Retrying…</p>
+        {submission.status === 'tracking' && submission.retrying && (
+          <p className="text-shame">{retryMessage[submission.retrying]}</p>
         )}
       </div>
       {submission.status === 'error' && (
         <p role="alert" className="text-sm text-shame">
-          Could not start a scan. Try again.
+          {failureMessage[submission.reason]}
         </p>
       )}
     </>
@@ -94,7 +130,13 @@ function ScanButton({ username }: { username: string }) {
 }
 
 export default function Home() {
-  const { user, loading, error, signIn } = useAuth()
+  const { user, loading, error, signIn, refresh } = useAuth()
+  const [sessionExpired, setSessionExpired] = useState(false)
+
+  const handleSessionExpired = useCallback(() => {
+    setSessionExpired(true)
+    void refresh()
+  }, [refresh])
 
   return (
     <section className="flex flex-col items-center gap-8 py-24 text-center">
@@ -111,15 +153,22 @@ export default function Home() {
         {loading ? (
           <p className="font-mono text-sm text-zinc-500">Checking session…</p>
         ) : user ? (
-          <ScanButton key={user.id} username={user.githubUsername} />
+          <ScanButton key={user.id} username={user.githubUsername} onSessionExpired={handleSessionExpired} />
         ) : (
-          <button
-            type="button"
-            onClick={() => void signIn()}
-            className="rounded-lg bg-neon px-6 py-3 font-semibold text-zinc-950 transition hover:opacity-90"
-          >
-            Sign in with GitHub
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => void signIn()}
+              className="rounded-lg bg-neon px-6 py-3 font-semibold text-zinc-950 transition hover:opacity-90"
+            >
+              Sign in with GitHub
+            </button>
+            {sessionExpired && (
+              <p role="alert" className="text-sm text-shame">
+                {sessionExpiredMessage}
+              </p>
+            )}
+          </>
         )}
         {error && <p className="text-sm text-shame">{error}</p>}
       </div>
