@@ -35,13 +35,13 @@ export default function WallOfShame() {
   }
 
   return (
-    <section className="py-12">
-      <h1 className="text-3xl font-black">
-        The <span className="text-shame">Wall</span>
+    <section className="mx-auto w-full max-w-5xl px-4 py-16">
+      <h1 className="font-pixel text-2xl leading-normal sm:text-3xl">
+        The <span className="text-neon">Wall</span>
       </h1>
-      <p className="mt-2 mb-8 text-zinc-400">Lowest scores first.</p>
+      <p className="mt-4 mb-10 text-lg">Lowest scores first.</p>
       {state.status === 'loading' && (
-        <p role="status" className="text-sm text-zinc-400">
+        <p role="status" className="blink text-sm">
           Loading leaderboard…
         </p>
       )}
@@ -50,11 +50,7 @@ export default function WallOfShame() {
           <p role="alert" className="text-sm text-shame">
             Could not load the leaderboard.
           </p>
-          <button
-            type="button"
-            onClick={retry}
-            className="rounded-md border border-line px-3 py-1.5 text-sm text-zinc-300 transition hover:text-zinc-100"
-          >
+          <button type="button" onClick={retry} className="btn-8 btn-8-sm btn-8-ghost">
             Try again
           </button>
         </div>
@@ -63,7 +59,7 @@ export default function WallOfShame() {
         (state.entries.length > 0 ? (
           <LeaderboardTable entries={state.entries} />
         ) : (
-          <p role="status" className="text-sm text-zinc-400">
+          <p role="status" className="text-sm">
             No scanned profiles yet
           </p>
         ))}
