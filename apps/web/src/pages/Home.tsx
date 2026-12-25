@@ -1,9 +1,52 @@
-import { Link, useNavigate } from 'react-router'
+import type { Scan } from '@oswos/shared'
+import { useState } from 'react'
+import { Link } from 'react-router'
 import { useAuth } from '../context/useAuth'
+import { startScan } from '../lib/scans'
+
+type Submission = { status: 'idle' | 'submitting' | 'error' } | { status: 'queued'; scan: Scan }
+
+function ScanButton({ username }: { username: string }) {
+  const [submission, setSubmission] = useState<Submission>({ status: 'idle' })
+  const submitting = submission.status === 'submitting'
+
+  async function submitScan() {
+    setSubmission({ status: 'submitting' })
+    try {
+      const scan = await startScan()
+      setSubmission({ status: 'queued', scan })
+    } catch {
+      setSubmission({ status: 'error' })
+    }
+  }
+
+  return (
+    <>
+      <p className="font-mono text-sm text-zinc-300">
+        Signed in as <span className="text-neon">@{username}</span>
+      </p>
+      <button
+        type="button"
+        onClick={() => void submitScan()}
+        disabled={submitting}
+        className="rounded-lg bg-shame px-6 py-3 font-semibold text-white transition enabled:hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+      >
+        {submitting ? 'Submitting…' : 'Scan me'}
+      </button>
+      <div role="status" className="empty:sr-only text-sm text-zinc-300">
+        {submission.status === 'queued' ? 'Scan queued.' : null}
+      </div>
+      {submission.status === 'error' && (
+        <p role="alert" className="text-sm text-shame">
+          Could not start a scan. Try again.
+        </p>
+      )}
+    </>
+  )
+}
 
 export default function Home() {
   const { user, loading, error, signIn } = useAuth()
-  const navigate = useNavigate()
 
   return (
     <section className="flex flex-col items-center gap-8 py-24 text-center">
@@ -13,25 +56,14 @@ export default function Home() {
         <span className="text-shame">Professional Slop Master</span>?
       </h1>
       <p className="max-w-xl text-zinc-400">
-        Sign in with GitHub to get scored 0–100 and assigned a rank. No appeals.
+        Sign in with GitHub to scan your recent open-source pull requests.
       </p>
 
       <div className="flex flex-col items-center gap-3">
         {loading ? (
           <p className="font-mono text-sm text-zinc-500">Checking session…</p>
         ) : user ? (
-          <>
-            <p className="font-mono text-sm text-zinc-300">
-              Signed in as <span className="text-neon">@{user.githubUsername}</span>
-            </p>
-            <button
-              type="button"
-              onClick={() => navigate(`/result/github/${encodeURIComponent(user.githubUsername)}`)}
-              className="rounded-lg bg-shame px-6 py-3 font-semibold text-white transition hover:opacity-90"
-            >
-              Scan me
-            </button>
-          </>
+          <ScanButton key={user.id} username={user.githubUsername} />
         ) : (
           <button
             type="button"
