@@ -62,6 +62,7 @@ it(
       '0004_pull_requests.sql',
       '0005_scan_processing.sql',
       '0006_scan_scores.sql',
+      '0007_profiles.sql',
     ]) {
       const sql = await readFile(new URL(`../../api/migrations/${file}`, import.meta.url), 'utf8')
       await pool.query(sql)
@@ -70,6 +71,9 @@ it(
       `INSERT INTO "user" (id, name, email, "githubId") VALUES
        ($1, 'Owner', 'worker-owner@example.test', 1234), ('another-user', 'Other', 'other@example.test', 5678)`,
       [actor],
+    )
+    await pool.query(
+      'INSERT INTO profiles (id, github_username) SELECT id, COALESCE("githubUsername", id) FROM "user" ON CONFLICT DO NOTHING',
     )
     const encryptedToken = await symmetricEncrypt({ key: secret, data: token })
     await pool.query(

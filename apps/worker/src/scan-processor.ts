@@ -69,7 +69,7 @@ async function savePullRequests(
       }
 
       const { rows: users } = await client.query<{ githubUsername: string | null }>(
-        `SELECT "githubUsername" FROM "user" WHERE id = $1`,
+        `SELECT github_username AS "githubUsername" FROM profiles WHERE id = $1`,
         [userId],
       )
       const computed = scorePullRequests(pullRequests, users[0]?.githubUsername)
@@ -130,8 +130,14 @@ export function createScanProcessor(
 
     try {
       signal?.throwIfAborted()
+      const { rows: profiles } = await pool.query<{ github_username: string | null }>(
+        'SELECT github_username FROM profiles WHERE id = $1',
+        [userId],
+      )
+      const login = profiles[0]?.github_username
+      if (!login) throw new Error('Profile has no GitHub username')
       const token = await getToken(userId)
-      const prs = await fetchPullRequests(token, { signal })
+      const prs = await fetchPullRequests(token, { signal, login })
       signal?.throwIfAborted()
       return (await savePullRequests(pool, job, attemptId, prs)) ? 'done' : 'ignored'
     } catch {

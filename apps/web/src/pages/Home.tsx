@@ -1,31 +1,29 @@
 import type { Scan, ScanStatus } from '@oswos/shared'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router'
 import heroFrame from '../assets/pixel/hero-frame.png'
 import heroPortrait from '../assets/pixel/hero-portrait.png'
 import rope from '../assets/pixel/rope.png'
 import Sprite from '../components/Sprite'
 import TierGallery from '../components/TierGallery'
-import { useAuth } from '../context/useAuth'
 import { fetchScan, isScanActive, scanFailure, startScan, type ScanFailure } from '../lib/scans'
 
 const pollIntervalMs = 2_000
+const usernamePattern = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i
 
 const statusMessage: Record<ScanStatus, string> = {
   pending: 'Scan queued.',
   running: 'Scan running…',
   done: 'Scan complete.',
-  failed: 'Scan failed. You can try again.',
+  failed: 'Scan failed. Check the username and try again.',
 }
 
-const sessionExpiredMessage = 'Your session expired. Sign in with GitHub again.'
-
 const failureMessage: Record<ScanFailure, string> = {
-  session: sessionExpiredMessage,
-  forbidden: 'Access to the scan was denied.',
+  invalid: "That doesn't look like a GitHub username.",
+  forbidden: 'The scan request was refused.',
   missing: 'This scan could not be found.',
-  active: 'You already have a scan in progress. Wait for it to finish before starting another.',
-  limit: 'You reached your scan limit for the last 24 hours. Try again later.',
+  active: 'This profile is already being scanned. Try again in a moment.',
+  limit: 'Scan limit reached for now. Try again later.',
   unavailable: 'The scan service is temporarily unavailable. Try again in a moment.',
   connection: 'Could not confirm the scan. Check your connection and try again.',
   unexpected: 'The scan request could not be completed. Try again.',
@@ -38,17 +36,29 @@ const retryMessage = {
 
 type Submission =
   | { status: 'idle' | 'submitting' }
-  | { status: 'error'; reason: ScanFailure }
-  | { status: 'tracking'; scan: Scan; retrying?: keyof typeof retryMessage }
+  | { status: 'error'; reason: ScanFailure; username: string }
+  | { status: 'tracking'; scan: Scan; username: string; retrying?: keyof typeof retryMessage }
 
-function ScanButton({ username, onSessionExpired }: { username: string; onSessionExpired: () => void }) {
+/** Strips spaces and a leading @ from what was typed. */
+function cleanUsername(value: string): string {
+  return value.trim().replace(/^@/, '')
+}
+
+function ScanForm({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const [submission, setSubmission] = useState<Submission>({ status: 'idle' })
+  const navigate = useNavigate()
   const submitRequest = useRef<AbortController | null>(null)
   const submitting = submission.status === 'submitting'
   const scan = submission.status === 'tracking' ? submission.scan : null
   const activeScanId = scan && isScanActive(scan.status) ? scan.id : null
+  const busy = submitting || activeScanId !== null
+  const finishedFor = submission.status === 'tracking' && scan?.status === 'done' ? submission.username : null
 
   useEffect(() => () => submitRequest.current?.abort(), [])
+
+  useEffect(() => {
+    if (finishedFor) void navigate(`/result/github/${encodeURIComponent(finishedFor)}`)
+  }, [finishedFor, navigate])
 
   useEffect(() => {
     if (activeScanId === null) return
@@ -62,15 +72,20 @@ function ScanButton({ username, onSessionExpired }: { username: string; onSessio
         const updated = await fetchScan(scanId, controller.signal)
         if (controller.signal.aborted) return
 
-        setSubmission({ status: 'tracking', scan: updated })
+        setSubmission((current) =>
+          current.status === 'tracking' ? { ...current, scan: updated, retrying: undefined } : current,
+        )
         if (!isScanActive(updated.status)) return
       } catch (error) {
         if (controller.signal.aborted) return
 
         const reason = scanFailure(error)
         if (reason !== 'connection' && reason !== 'unavailable') {
-          setSubmission({ status: 'error', reason })
-          if (reason === 'session') onSessionExpired()
+          setSubmission((current) => ({
+            status: 'error',
+            reason,
+            username: current.status === 'tracking' ? current.username : '',
+          }))
           return
         }
 
@@ -86,48 +101,72 @@ function ScanButton({ username, onSessionExpired }: { username: string; onSessio
       window.clearTimeout(timeout)
       controller.abort()
     }
-  }, [activeScanId, onSessionExpired])
+  }, [activeScanId])
 
-  async function submitScan() {
+  async function submitScan(event: FormEvent) {
+    event.preventDefault()
+    if (busy) return
+
+    const username = cleanUsername(value)
+    if (!usernamePattern.test(username)) {
+      setSubmission({ status: 'error', reason: 'invalid', username })
+      return
+    }
+
     const controller = new AbortController()
     submitRequest.current = controller
     setSubmission({ status: 'submitting' })
     try {
-      const scan = await startScan(controller.signal)
-      if (!controller.signal.aborted) setSubmission({ status: 'tracking', scan })
+      const scan = await startScan(username, controller.signal)
+      if (!controller.signal.aborted) setSubmission({ status: 'tracking', scan, username })
     } catch (error) {
-      if (controller.signal.aborted) return
-
-      const reason = scanFailure(error)
-      setSubmission({ status: 'error', reason })
-      if (reason === 'session') onSessionExpired()
+      if (!controller.signal.aborted) {
+        setSubmission({ status: 'error', reason: scanFailure(error), username })
+      }
     } finally {
       submitRequest.current = null
     }
   }
 
   return (
-    <>
-      <p className="text-sm">
-        Signed in as <span className="text-neon">@{username}</span>
-      </p>
-      <button
-        type="button"
-        onClick={() => void submitScan()}
-        disabled={submitting || activeScanId !== null}
-        className="btn-8"
-      >
-        {submitting ? 'Submitting…' : 'Scan me'}
-      </button>
+    <form
+      onSubmit={(event) => void submitScan(event)}
+      noValidate
+      className="flex flex-col items-center gap-3"
+    >
+      <label htmlFor="github-username" className="max-w-sm leading-tight">
+        Enter a GitHub username to scan its recent open-source pull requests.
+      </label>
+      <div className="flex flex-wrap items-center justify-center gap-4">
+        <div className="input-8">
+          <span aria-hidden className="text-neon">
+            @
+          </span>
+          <input
+            id="github-username"
+            name="username"
+            value={value}
+            onChange={(event) => {
+              // The @ is already shown in front of the field.
+              onChange(event.target.value.replace(/^@+/, ''))
+              if (submission.status === 'error') setSubmission({ status: 'idle' })
+            }}
+            placeholder="octocat"
+            maxLength={40}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            disabled={busy}
+          />
+        </div>
+        <button type="submit" disabled={busy} className="btn-8">
+          {submitting ? 'Sending…' : activeScanId ? 'Scanning…' : 'Scan'}
+        </button>
+      </div>
       <div role="status" className="text-sm empty:sr-only">
-        {scan && <p>{statusMessage[scan.status]}</p>}
-        {scan?.status === 'done' && (
-          <Link
-            to={`/result/github/${encodeURIComponent(username)}`}
-            className="link-8 mt-2 inline-block text-neon underline underline-offset-4"
-          >
-            View your score
-          </Link>
+        {scan && (
+          <p className={scan.status === 'failed' ? 'text-shame' : undefined}>{statusMessage[scan.status]}</p>
         )}
         {submission.status === 'tracking' && submission.retrying && (
           <p className="text-shame">{retryMessage[submission.retrying]}</p>
@@ -136,20 +175,26 @@ function ScanButton({ username, onSessionExpired }: { username: string; onSessio
       {submission.status === 'error' && (
         <p role="alert" className="text-sm text-shame">
           {failureMessage[submission.reason]}
+          {(submission.reason === 'limit' || submission.reason === 'active') && submission.username && (
+            <>
+              {' '}
+              <Link
+                to={`/result/github/${encodeURIComponent(submission.username)}`}
+                className="link-8 text-neon underline underline-offset-4"
+              >
+                See the latest score
+              </Link>
+            </>
+          )}
         </p>
       )}
-    </>
+    </form>
   )
 }
 
 export default function Home() {
-  const { user, loading, error, signIn, refresh } = useAuth()
-  const [sessionExpired, setSessionExpired] = useState(false)
-
-  const handleSessionExpired = useCallback(() => {
-    setSessionExpired(true)
-    void refresh()
-  }, [refresh])
+  const [username, setUsername] = useState('')
+  const nameplate = cleanUsername(username)
 
   return (
     <>
@@ -173,37 +218,17 @@ export default function Home() {
                 className="absolute top-[25.89%] left-[18.48%] h-[58.93%] w-[63.04%]"
               />
               <Sprite src={heroFrame} className="absolute inset-0 size-full" />
-              <p className="absolute top-[87.5%] left-[22.83%] flex h-[7.14%] w-[54.35%] items-center justify-center font-pixel text-[10px] leading-none">
-                <span className="truncate">{user ? `@${user.githubUsername}` : 'YOUR NAME HERE'}</span>
+              <p
+                aria-hidden
+                className="absolute top-[87.5%] left-[22.83%] flex h-[7.14%] w-[54.35%] items-center justify-center font-pixel text-[10px] leading-none"
+              >
+                <span className="truncate">{nameplate ? `@${nameplate}` : 'YOUR NAME HERE'}</span>
               </p>
             </div>
           </div>
 
           <div className="flex flex-col items-center gap-3 [grid-area:cta]">
-            <p className="max-w-sm leading-tight">
-              Sign in with GitHub to scan your recent open-source pull requests.
-            </p>
-            {loading ? (
-              <p className="text-sm">Checking session…</p>
-            ) : user ? (
-              <ScanButton
-                key={user.id}
-                username={user.githubUsername}
-                onSessionExpired={handleSessionExpired}
-              />
-            ) : (
-              <>
-                <button type="button" onClick={() => void signIn()} className="btn-8">
-                  Sign in with GitHub
-                </button>
-                {sessionExpired && (
-                  <p role="alert" className="text-sm text-shame">
-                    {sessionExpiredMessage}
-                  </p>
-                )}
-              </>
-            )}
-            {error && <p className="text-sm text-shame">{error}</p>}
+            <ScanForm value={username} onChange={setUsername} />
             <Link to="/wall" className="link-8 py-2 text-sm underline underline-offset-4">
               or browse the Wall of Shame
             </Link>

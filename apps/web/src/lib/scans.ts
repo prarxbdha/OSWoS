@@ -1,10 +1,10 @@
 import type { Scan, ScanResponse, ScanStatus } from '@oswos/shared'
 
 export type ScanFailure =
-  'session' | 'forbidden' | 'missing' | 'active' | 'limit' | 'unavailable' | 'connection' | 'unexpected'
+  'invalid' | 'forbidden' | 'missing' | 'active' | 'limit' | 'unavailable' | 'connection' | 'unexpected'
 
 const failureByStatus: Partial<Record<number, ScanFailure>> = {
-  401: 'session',
+  400: 'invalid',
   403: 'forbidden',
   404: 'missing',
   409: 'active',
@@ -28,11 +28,22 @@ export function isScanActive(status: ScanStatus): boolean {
   return status === 'pending' || status === 'running'
 }
 
-async function requestScan(path: string, method: 'GET' | 'POST', signal: AbortSignal): Promise<Scan> {
+async function requestScan(
+  path: string,
+  method: 'GET' | 'POST',
+  signal: AbortSignal,
+  body?: unknown,
+): Promise<Scan> {
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
   let response: Response
   try {
-    response = await fetch(path, { method, credentials: 'include', signal: requestSignal })
+    response = await fetch(path, {
+      method,
+      signal: requestSignal,
+      ...(body === undefined
+        ? {}
+        : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    })
   } catch {
     throw new ScanRequestError('connection')
   }
@@ -62,8 +73,8 @@ async function requestScan(path: string, method: 'GET' | 'POST', signal: AbortSi
   return scan
 }
 
-export function startScan(signal: AbortSignal): Promise<Scan> {
-  return requestScan('/api/scans', 'POST', signal)
+export function startScan(username: string, signal: AbortSignal): Promise<Scan> {
+  return requestScan('/api/scans', 'POST', signal, { username })
 }
 
 export async function fetchScan(id: string, signal: AbortSignal): Promise<Scan> {

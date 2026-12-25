@@ -19,7 +19,7 @@ export default function LeaderboardTable({ entries }: { entries: LeaderboardEntr
           {entries.map((e) => (
             <tr key={`${e.profile.platform}:${e.profile.username}`} className="border-t-2 border-moss">
               <td className="px-4 py-3 text-zinc-400">{e.rank}</td>
-              <td className="px-4 py-3">
+              <td className="px-4 py-3 whitespace-nowrap">
                 <Link to={`/result/${e.profile.platform}/${e.profile.username}`} className="link-8">
                   @{e.profile.username}
                 </Link>

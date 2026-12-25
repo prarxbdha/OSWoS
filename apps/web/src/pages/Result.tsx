@@ -61,7 +61,7 @@ export default function Result() {
       ) : current.status === 'not-found' ? (
         <div className="flex flex-col items-center gap-3 py-12 text-center">
           <p>No completed scan found for @{username} yet.</p>
-          <p className="text-sm text-zinc-400">Sign in and run a scan from the home page first.</p>
+          <p className="text-sm text-zinc-400">Scan this username from the home page first.</p>
         </div>
       ) : current.status === 'error' ? (
         <p className="text-shame">Could not load the score right now. Try again shortly.</p>

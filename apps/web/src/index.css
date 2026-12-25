@@ -210,6 +210,41 @@ body {
   animation-direction: reverse;
 }
 
+/* Text field: same pixel border as the buttons, lights up white while typing. */
+.input-8 {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 4px;
+  padding: 0.6rem 0.9rem;
+  background: #000;
+  box-shadow:
+    0 -4px 0 var(--color-neon),
+    0 4px 0 var(--color-neon),
+    -4px 0 0 var(--color-neon),
+    4px 0 0 var(--color-neon);
+}
+
+.input-8:focus-within {
+  box-shadow:
+    0 -4px 0 #fff,
+    0 4px 0 #fff,
+    -4px 0 0 #fff,
+    4px 0 0 #fff;
+}
+
+.input-8 input {
+  width: 13ch;
+  background: transparent;
+  color: #fff;
+  caret-color: var(--color-neon);
+  outline: none;
+}
+
+.input-8 input::placeholder {
+  color: #8f8f99;
+}
+
 @keyframes btn-blink {
   50% {
     background: #fff;
