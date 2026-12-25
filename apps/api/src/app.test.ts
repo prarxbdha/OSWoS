@@ -34,6 +34,7 @@ function makeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
       findLatestByUserId: async () => assert.fail('Unexpected result lookup by user'),
       findLatestByGitHubUsername: async () => assert.fail('Unexpected result lookup by username'),
     },
+    getLeaderboard: async () => assert.fail('Unexpected leaderboard lookup'),
     ...overrides,
   }
 }
