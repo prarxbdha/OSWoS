@@ -210,21 +210,18 @@ export default function Home() {
             </span>
           </h1>
 
-          <div className="bob mx-auto w-full max-w-[368px] [grid-area:frame]">
-            <div className="relative aspect-[92/112]">
+          <div className="mx-auto flex w-full max-w-[352px] flex-col items-center [grid-area:frame]">
+            <div className="bob relative aspect-[88/114] w-full">
               <Sprite
                 src={heroPortrait}
                 label="Portrait of an unknown hooded developer with a question mark for a face"
-                className="absolute top-[25.89%] left-[18.48%] h-[58.93%] w-[63.04%]"
+                className="absolute top-[22.81%] left-[17.05%] h-[57.89%] w-[65.91%]"
               />
               <Sprite src={heroFrame} className="absolute inset-0 size-full" />
-              <p
-                aria-hidden
-                className="absolute top-[87.5%] left-[22.83%] flex h-[7.14%] w-[54.35%] items-center justify-center font-pixel text-[10px] leading-none"
-              >
-                <span className="truncate">{nameplate ? `@${nameplate}` : 'YOUR NAME HERE'}</span>
-              </p>
             </div>
+            <p aria-hidden className="plate-8 mt-3 max-w-full font-pixel text-[10px] leading-none">
+              <span className="block truncate">{nameplate ? `@${nameplate}` : 'YOUR NAME HERE'}</span>
+            </p>
           </div>
 
           <div className="flex flex-col items-center gap-3 [grid-area:cta]">
