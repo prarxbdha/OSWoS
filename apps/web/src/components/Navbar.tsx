@@ -10,54 +10,37 @@ export default function Navbar() {
   const { user, loading, signIn, logout } = useAuth()
 
   return (
-    <header className="border-b border-line">
-      <nav className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
-        <Link to="/" className="font-mono text-lg font-bold tracking-tight">
-          <span className="text-shame">OS</span>WoS
+    <header className="border-b-4 border-neon">
+      <nav className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-4 py-4">
+        <Link to="/" className="font-pixel text-[22px] leading-none">
+          <span className="text-neon">OS</span>WoS
         </Link>
-        <div className="flex items-center gap-6 text-sm">
-          <ul className="flex gap-6">
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-3 text-lg">
+          <ul className="flex gap-8">
             {links.map((l) => (
               <li key={l.to}>
-                <NavLink
-                  to={l.to}
-                  className={({ isActive }) =>
-                    isActive ? 'text-neon' : 'text-zinc-400 transition hover:text-zinc-100'
-                  }
-                >
+                <NavLink to={l.to} className="link-8">
                   {l.label}
                 </NavLink>
               </li>
             ))}
           </ul>
           {loading ? (
-            <span className="font-mono text-xs text-zinc-500">…</span>
+            <span className="blink text-sm">…</span>
           ) : user ? (
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2">
                 {user.image && (
-                  <img
-                    src={user.image}
-                    alt={user.githubUsername}
-                    className="h-6 w-6 rounded-full border border-line"
-                  />
+                  <img src={user.image} alt={user.githubUsername} className="h-7 w-7 border-2 border-neon" />
                 )}
-                <span className="font-mono text-xs text-zinc-200">@{user.githubUsername}</span>
+                <span className="text-sm">@{user.githubUsername}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => void logout()}
-                className="rounded-md border border-line px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100"
-              >
+              <button type="button" onClick={() => void logout()} className="btn-8 btn-8-sm btn-8-ghost">
                 Sign out
               </button>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => void signIn()}
-              className="rounded-md bg-neon px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:opacity-90"
-            >
+            <button type="button" onClick={() => void signIn()} className="btn-8 btn-8-sm">
               Sign in with GitHub
             </button>
           )}

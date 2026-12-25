@@ -1,13 +1,35 @@
 @import 'tailwindcss';
 
+@font-face {
+  font-family: 'Press Start 2P';
+  src: url('./assets/fonts/press-start-2p.woff2') format('woff2');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'VT323';
+  src: url('./assets/fonts/vt323.woff2') format('woff2');
+  font-display: swap;
+}
+
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-sans: 'VT323', ui-monospace, monospace;
+  --font-mono: 'VT323', ui-monospace, monospace;
+  --font-pixel: 'Press Start 2P', ui-monospace, monospace;
   --color-shame: #ff3b5c;
-  --color-neon: #b6ff3b;
-  --color-ink: #0b0b0f;
-  --color-panel: #15151c;
-  --color-line: #2a2a35;
+  --color-neon: #37ff00;
+  --color-moss: #0b7300;
+  --color-ink: #000000;
+  --color-panel: #031a00;
+  --color-line: #0b7300;
+  --text-xs: 1.125rem;
+  --text-xs--line-height: 1.2;
+  --text-sm: 1.25rem;
+  --text-sm--line-height: 1.2;
+  --text-base: 1.5rem;
+  --text-base--line-height: 1.25;
+  --text-lg: 1.625rem;
+  --text-lg--line-height: 1.2;
 }
 
 html {
@@ -15,5 +37,221 @@ html {
 }
 
 body {
-  @apply bg-ink text-zinc-100 font-sans antialiased;
+  @apply bg-ink font-sans text-base text-white;
+}
+
+:focus-visible {
+  outline: 4px solid #fff;
+  outline-offset: 6px;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+}
+
+/* Two-frame sprite sheet: frame A on the left half, frame B on the right. */
+.sprite {
+  display: block;
+  background-repeat: no-repeat;
+  background-size: 200% 100%;
+  image-rendering: pixelated;
+  animation: flip 1s steps(1) infinite;
+  animation-delay: calc(var(--i, 0) * -0.17s);
+}
+
+@keyframes flip {
+  50% {
+    background-position: 100% 0;
+  }
+}
+
+.bob {
+  animation: bob 1s steps(1) infinite;
+}
+
+@keyframes bob {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.blink {
+  animation: blink 1s steps(1) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Gallery wall: wallpaper made of the Point Blank "<. >" mark, lit behind the frame. */
+.wall {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.wall::before,
+.wall::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('./assets/pixel/wall.png') center top / 64px 96px;
+  image-rendering: pixelated;
+  opacity: 0.09;
+}
+
+.wall::after {
+  opacity: 0.4;
+  mask-image: radial-gradient(
+    ellipse 420px 330px at 50% 270px,
+    #000 0 44%,
+    rgb(0 0 0 / 0.4) 44% 72%,
+    transparent 72%
+  );
+  animation: glow 2s steps(1) infinite;
+}
+
+@keyframes glow {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.floor {
+  background: var(--color-panel) url('./assets/pixel/floor.png') center top / 128px 64px repeat-x;
+  image-rendering: pixelated;
+}
+
+.hero {
+  grid-template-areas: 'left' 'frame' 'right' 'cta';
+}
+
+@media (min-width: 1024px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr) 368px minmax(0, 1fr);
+    grid-template-areas: 'left frame right' 'ropel cta roper';
+  }
+}
+
+/* Buttons: chunky pixel bevel, a blinking fill and menu cursors on hover, a press on click. */
+.btn-8 {
+  --btn: var(--color-neon);
+  --btn-dark: var(--color-moss);
+  position: relative;
+  display: inline-block;
+  margin: 4px;
+  padding: 1rem 1.25rem;
+  background: var(--btn);
+  color: #000;
+  font-family: var(--font-pixel);
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+  box-shadow:
+    0 -4px 0 var(--btn),
+    -4px 0 0 var(--btn),
+    4px 0 0 var(--btn-dark),
+    0 4px 0 var(--btn-dark);
+}
+
+.btn-8-sm {
+  padding: 0.6rem 0.75rem;
+  font-size: 10px;
+}
+
+.btn-8-ghost {
+  --btn-dark: var(--color-neon);
+  background: #000;
+  color: #fff;
+}
+
+.btn-8:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.btn-8:not(:disabled):hover,
+.btn-8:focus-visible {
+  transform: translateY(-4px);
+  box-shadow:
+    0 -4px 0 var(--btn),
+    -4px 0 0 var(--btn),
+    4px 0 0 var(--btn-dark),
+    0 4px 0 var(--btn-dark),
+    0 12px 0 -4px var(--color-panel);
+  animation: btn-blink 0.4s steps(1) infinite;
+}
+
+.btn-8:not(:disabled):active {
+  transform: translateY(4px);
+  animation: none;
+}
+
+.btn-8:not(:disabled):hover::before,
+.btn-8:not(:disabled):hover::after {
+  position: absolute;
+  top: 50%;
+  margin-top: -0.75em;
+  color: var(--btn);
+  animation: nudge 0.4s steps(1) infinite;
+}
+
+.btn-8:not(:disabled):hover::before {
+  content: '>';
+  left: -2em;
+}
+
+.btn-8:not(:disabled):hover::after {
+  content: '<';
+  right: -2em;
+  animation-direction: reverse;
+}
+
+@keyframes btn-blink {
+  50% {
+    background: #fff;
+    color: #000;
+  }
+}
+
+@keyframes nudge {
+  50% {
+    transform: translateX(4px);
+  }
+}
+
+.link-8 {
+  position: relative;
+  color: #fff;
+}
+
+.link-8:hover,
+.link-8[aria-current='page'] {
+  color: var(--color-neon);
+}
+
+.link-8:hover::before {
+  content: '>';
+  position: absolute;
+  left: -0.75em;
+  animation: blink 0.4s steps(1) infinite;
+}
+
+.tier-card:hover .sprite {
+  animation-duration: 0.3s;
+}
+
+.tier-card:hover .tier-art {
+  animation: bob 0.3s steps(1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+  }
 }

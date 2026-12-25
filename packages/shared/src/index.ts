@@ -20,7 +20,7 @@ export const TIERS: Tier[] = [
     name: 'NPC',
     min: 0,
     max: 20,
-    color: '#71717a',
+    color: '#a5a5b0',
     description: 'Exists. Has a profile picture. That is the whole story.',
   },
   {
@@ -52,7 +52,7 @@ export const TIERS: Tier[] = [
     name: 'Actual Developer',
     min: 81,
     max: 100,
-    color: '#b6ff3b',
+    color: '#37ff00',
     description: 'Real code, real users, real issues closed. Suspicious.',
   },
 ]

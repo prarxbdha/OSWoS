@@ -1,6 +1,11 @@
 import type { Scan, ScanStatus } from '@oswos/shared'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import heroFrame from '../assets/pixel/hero-frame.png'
+import heroPortrait from '../assets/pixel/hero-portrait.png'
+import rope from '../assets/pixel/rope.png'
+import Sprite from '../components/Sprite'
+import TierGallery from '../components/TierGallery'
 import { useAuth } from '../context/useAuth'
 import { fetchScan, isScanActive, scanFailure, startScan, type ScanFailure } from '../lib/scans'
 
@@ -103,25 +108,25 @@ function ScanButton({ username, onSessionExpired }: { username: string; onSessio
 
   return (
     <>
-      <p className="font-mono text-sm text-zinc-300">
+      <p className="text-sm">
         Signed in as <span className="text-neon">@{username}</span>
       </p>
       <button
         type="button"
         onClick={() => void submitScan()}
         disabled={submitting || activeScanId !== null}
-        className="rounded-lg bg-shame px-6 py-3 font-semibold text-white transition enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+        className="btn-8"
       >
         {submitting ? 'Submitting…' : 'Scan me'}
       </button>
-      <div role="status" className="empty:sr-only text-sm text-zinc-300">
+      <div role="status" className="text-sm empty:sr-only">
         {scan && <p>{statusMessage[scan.status]}</p>}
         {scan?.status === 'done' && (
           <Link
             to={`/result/github/${encodeURIComponent(username)}`}
-            className="mt-2 inline-block font-mono text-sm text-neon underline-offset-4 hover:underline"
+            className="link-8 mt-2 inline-block text-neon underline underline-offset-4"
           >
-            View your score →
+            View your score
           </Link>
         )}
         {submission.status === 'tracking' && submission.retrying && (
@@ -147,46 +152,79 @@ export default function Home() {
   }, [refresh])
 
   return (
-    <section className="flex flex-col items-center gap-8 py-24 text-center">
-      <p className="font-mono text-xs uppercase tracking-[0.3em] text-neon">Open Source Wall of Shame</p>
-      <h1 className="max-w-3xl text-5xl font-black leading-tight sm:text-6xl">
-        Are you an <span className="text-neon">Actual Developer</span> or a{' '}
-        <span className="text-shame">Professional Slop Master</span>?
-      </h1>
-      <p className="max-w-xl text-zinc-400">
-        Sign in with GitHub to scan your recent open-source pull requests.
-      </p>
+    <>
+      <section className="wall border-b-4 border-neon">
+        <div className="hero mx-auto grid max-w-6xl items-center gap-6 px-4 pt-10 pb-6 text-center">
+          <h1 className="contents font-pixel text-xl leading-relaxed sm:text-2xl xl:text-[26px]">
+            <span className="[grid-area:left]">
+              Are you an <span className="text-neon">Actual Developer</span>
+            </span>{' '}
+            <span className="[grid-area:right]">
+              or a <span className="text-shame">Professional Slop Master</span>
+              <span className="blink">?</span>
+            </span>
+          </h1>
 
-      <div className="flex flex-col items-center gap-3">
-        {loading ? (
-          <p className="font-mono text-sm text-zinc-500">Checking session…</p>
-        ) : user ? (
-          <ScanButton key={user.id} username={user.githubUsername} onSessionExpired={handleSessionExpired} />
-        ) : (
-          <>
-            <button
-              type="button"
-              onClick={() => void signIn()}
-              className="rounded-lg bg-neon px-6 py-3 font-semibold text-zinc-950 transition hover:opacity-90"
-            >
-              Sign in with GitHub
-            </button>
-            {sessionExpired && (
-              <p role="alert" className="text-sm text-shame">
-                {sessionExpiredMessage}
+          <div className="bob mx-auto w-full max-w-[368px] [grid-area:frame]">
+            <div className="relative aspect-[92/112]">
+              <Sprite
+                src={heroPortrait}
+                label="Portrait of an unknown hooded developer with a question mark for a face"
+                className="absolute top-[25.89%] left-[18.48%] h-[58.93%] w-[63.04%]"
+              />
+              <Sprite src={heroFrame} className="absolute inset-0 size-full" />
+              <p className="absolute top-[87.5%] left-[22.83%] flex h-[7.14%] w-[54.35%] items-center justify-center font-pixel text-[10px] leading-none">
+                <span className="truncate">{user ? `@${user.githubUsername}` : 'YOUR NAME HERE'}</span>
               </p>
-            )}
-          </>
-        )}
-        {error && <p className="text-sm text-shame">{error}</p>}
-      </div>
+            </div>
+          </div>
 
-      <Link
-        to="/wall"
-        className="text-sm text-zinc-500 underline-offset-4 hover:text-zinc-200 hover:underline"
-      >
-        or browse the Wall of Shame →
-      </Link>
-    </section>
+          <div className="flex flex-col items-center gap-3 [grid-area:cta]">
+            <p className="max-w-sm leading-tight">
+              Sign in with GitHub to scan your recent open-source pull requests.
+            </p>
+            {loading ? (
+              <p className="text-sm">Checking session…</p>
+            ) : user ? (
+              <ScanButton
+                key={user.id}
+                username={user.githubUsername}
+                onSessionExpired={handleSessionExpired}
+              />
+            ) : (
+              <>
+                <button type="button" onClick={() => void signIn()} className="btn-8">
+                  Sign in with GitHub
+                </button>
+                {sessionExpired && (
+                  <p role="alert" className="text-sm text-shame">
+                    {sessionExpiredMessage}
+                  </p>
+                )}
+              </>
+            )}
+            {error && <p className="text-sm text-shame">{error}</p>}
+            <Link to="/wall" className="link-8 py-2 text-sm underline underline-offset-4">
+              or browse the Wall of Shame
+            </Link>
+          </div>
+
+          {(['ropel', 'roper'] as const).map((area) => (
+            <img
+              key={area}
+              src={rope}
+              alt=""
+              width={336}
+              height={184}
+              style={{ gridArea: area }}
+              className="pixelated relative z-10 -mb-14 hidden self-end justify-self-center lg:block"
+            />
+          ))}
+        </div>
+        <div className="floor h-16" />
+      </section>
+
+      <TierGallery />
+    </>
   )
 }

@@ -7,7 +7,7 @@ Paste a GitHub or LinkedIn profile and get a 0–100 score and a rank: **NPC**, 
 ## Stack
 
 - [Vite](https://vite.dev) + React 19 + TypeScript
-- Tailwind CSS v4 (`@tailwindcss/vite`)
+- Tailwind CSS v4 (`@tailwindcss/vite`), 8-bit theme with self-hosted Press Start 2P and VT323 (both SIL OFL)
 - React Router (SPA mode)
 - oxlint + Prettier
 

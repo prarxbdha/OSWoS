@@ -53,26 +53,28 @@ export default function Result() {
   const current = state.key === routeKey ? state : { status: 'loading' as const, key: routeKey }
 
   return (
-    <section className="flex flex-col items-center gap-8 py-16">
+    <section className="mx-auto flex w-full max-w-5xl flex-col items-center gap-8 px-4 py-16">
       {!valid ? (
         <p className="text-shame">Unknown platform. Only GitHub and LinkedIn are supported.</p>
       ) : current.status === 'ready' ? (
         <ScoreCard result={current.result} />
       ) : current.status === 'not-found' ? (
         <div className="flex flex-col items-center gap-3 py-12 text-center">
-          <p className="text-zinc-200">No completed scan found for @{username} yet.</p>
-          <p className="text-sm text-zinc-500">Sign in and run a scan from the home page first.</p>
+          <p>No completed scan found for @{username} yet.</p>
+          <p className="text-sm text-zinc-400">Sign in and run a scan from the home page first.</p>
         </div>
       ) : current.status === 'error' ? (
         <p className="text-shame">Could not load the score right now. Try again shortly.</p>
       ) : (
         <div className="flex flex-col items-center gap-4 py-16">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-line border-t-shame" />
-          <p className="font-mono text-sm text-zinc-400">Judging @{username}…</p>
+          <p aria-hidden className="blink font-pixel text-3xl text-neon">
+            ?
+          </p>
+          <p className="text-sm">Judging @{username}…</p>
         </div>
       )}
-      <Link to="/" className="text-sm text-zinc-500 hover:text-zinc-200">
-        ← Back home
+      <Link to="/" className="link-8 text-sm underline underline-offset-4">
+        Back home
       </Link>
     </section>
   )
