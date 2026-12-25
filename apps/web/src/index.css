@@ -136,6 +136,71 @@ body {
   }
 }
 
+/* Loading screen: a spotlight roams a dark room, finds the frame, then moves on. */
+.spot {
+  container-type: size;
+  overflow: hidden;
+  background: #000;
+}
+
+.spot-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('./assets/pixel/wall.png') center / 64px 96px;
+  image-rendering: pixelated;
+  opacity: 0.22;
+}
+
+/* A black sheet twice the room's size with a hole in its middle; moving the sheet moves the light. */
+.spot-light {
+  --r: clamp(130px, 36cqmin, 230px);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 200%;
+  height: 200%;
+  background: radial-gradient(
+    circle at center,
+    transparent 0 calc(var(--r) * 0.82),
+    rgb(0 0 0 / 0.55) calc(var(--r) * 0.82) var(--r),
+    #000 var(--r)
+  );
+  transform: translate(-50cqw, -50cqh);
+  animation: spot-search 7s ease-in-out infinite;
+}
+
+@keyframes spot-search {
+  0% {
+    transform: translate(-86cqw, -78cqh);
+  }
+  11% {
+    transform: translate(-18cqw, -84cqh);
+  }
+  23% {
+    transform: translate(-28cqw, -22cqh);
+  }
+  35% {
+    transform: translate(-80cqw, -30cqh);
+  }
+  44% {
+    transform: translate(-62cqw, -62cqh);
+  }
+  52%,
+  70% {
+    transform: translate(-50cqw, -50cqh);
+  }
+  82% {
+    transform: translate(-12cqw, -40cqh);
+  }
+  92% {
+    transform: translate(-70cqw, -88cqh);
+  }
+  100% {
+    transform: translate(-86cqw, -78cqh);
+  }
+}
+
 /* Buttons: chunky pixel bevel, a blinking fill and menu cursors on hover, a press on click. */
 .btn-8 {
   --btn: var(--color-neon);

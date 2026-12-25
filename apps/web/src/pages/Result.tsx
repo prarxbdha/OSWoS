@@ -1,6 +1,7 @@
 import type { StoredScoreResult } from '@oswos/shared'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import LoadingScreen from '../components/LoadingScreen'
 import ScoreCard from '../components/ScoreCard'
 import { fetchGitHubScore, getScore } from '../lib/score'
 import type { Platform, ScoreResult } from '../types'
@@ -66,12 +67,7 @@ export default function Result() {
       ) : current.status === 'error' ? (
         <p className="text-shame">Could not load the score right now. Try again shortly.</p>
       ) : (
-        <div className="flex flex-col items-center gap-4 py-16">
-          <p aria-hidden className="blink font-pixel text-3xl text-neon">
-            ?
-          </p>
-          <p className="text-sm">Judging @{username}…</p>
-        </div>
+        <LoadingScreen label={`Judging @${username}…`} />
       )}
       <Link to="/" className="link-8 text-sm underline underline-offset-4">
         Back home

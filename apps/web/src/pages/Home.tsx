@@ -1,10 +1,9 @@
 import type { Scan, ScanStatus } from '@oswos/shared'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
-import heroFrame from '../assets/pixel/hero-frame.png'
-import heroPortrait from '../assets/pixel/hero-portrait.png'
 import rope from '../assets/pixel/rope.png'
-import Sprite from '../components/Sprite'
+import HeroFrame from '../components/HeroFrame'
+import LoadingScreen from '../components/LoadingScreen'
 import TierGallery from '../components/TierGallery'
 import { fetchScan, isScanActive, scanFailure, startScan, type ScanFailure } from '../lib/scans'
 
@@ -48,6 +47,7 @@ function ScanForm({ value, onChange }: { value: string; onChange: (value: string
   const [submission, setSubmission] = useState<Submission>({ status: 'idle' })
   const navigate = useNavigate()
   const submitRequest = useRef<AbortController | null>(null)
+  const [showLoader, setShowLoader] = useState(true)
   const submitting = submission.status === 'submitting'
   const scan = submission.status === 'tracking' ? submission.scan : null
   const activeScanId = scan && isScanActive(scan.status) ? scan.id : null
@@ -116,6 +116,7 @@ function ScanForm({ value, onChange }: { value: string; onChange: (value: string
     const controller = new AbortController()
     submitRequest.current = controller
     setSubmission({ status: 'submitting' })
+    setShowLoader(true)
     try {
       const scan = await startScan(username, controller.signal)
       if (!controller.signal.aborted) setSubmission({ status: 'tracking', scan, username })
@@ -127,6 +128,15 @@ function ScanForm({ value, onChange }: { value: string; onChange: (value: string
       submitRequest.current = null
     }
   }
+
+  const loadingLabel =
+    submission.status === 'tracking'
+      ? submission.retrying
+        ? retryMessage[submission.retrying]
+        : scan?.status === 'running'
+          ? `Searching for @${submission.username}…`
+          : 'Scan queued…'
+      : 'Sending…'
 
   return (
     <form
@@ -172,6 +182,13 @@ function ScanForm({ value, onChange }: { value: string; onChange: (value: string
           <p className="text-shame">{retryMessage[submission.retrying]}</p>
         )}
       </div>
+      {busy && showLoader && (
+        <LoadingScreen fullscreen label={loadingLabel}>
+          <button type="button" onClick={() => setShowLoader(false)} className="btn-8 btn-8-sm btn-8-ghost">
+            Keep browsing
+          </button>
+        </LoadingScreen>
+      )}
       {submission.status === 'error' && (
         <p role="alert" className="text-sm text-shame">
           {failureMessage[submission.reason]}
@@ -211,14 +228,7 @@ export default function Home() {
           </h1>
 
           <div className="mx-auto flex w-full max-w-[352px] flex-col items-center [grid-area:frame]">
-            <div className="bob relative aspect-[88/114] w-full">
-              <Sprite
-                src={heroPortrait}
-                label="Portrait of an unknown hooded developer with a question mark for a face"
-                className="absolute top-[22.81%] left-[17.05%] h-[57.89%] w-[65.91%]"
-              />
-              <Sprite src={heroFrame} className="absolute inset-0 size-full" />
-            </div>
+            <HeroFrame className="bob w-full" />
             <p aria-hidden className="plate-8 mt-3 max-w-full font-pixel text-[10px] leading-none">
               <span className="block truncate">{nameplate ? `@${nameplate}` : 'YOUR NAME HERE'}</span>
             </p>
