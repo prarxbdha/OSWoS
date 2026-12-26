@@ -14,9 +14,14 @@ const BREAKDOWN_LABELS: { key: keyof ScoreMetrics['breakdown']; label: string; m
 
 export default function ScoreCard({ result }: { result: ScoreResult & { metrics?: ScoreMetrics } }) {
   const { profile, score, tier, roast, metrics } = result
+  const avatarUrl =
+    profile.platform === 'github'
+      ? `https://github.com/${encodeURIComponent(profile.username)}.png?size=240`
+      : undefined
+
   return (
     <div className="flex w-full max-w-md flex-col items-center border-4 border-neon bg-black p-8 text-center">
-      <TierFrame tier={tier} />
+      <TierFrame tier={tier} avatarUrl={avatarUrl} avatarAlt={`@${profile.username} avatar`} />
       <p className="mt-4 text-sm uppercase">{profile.platform}</p>
       <h2 className="mt-2 font-pixel text-base leading-normal break-all">@{profile.username}</h2>
 

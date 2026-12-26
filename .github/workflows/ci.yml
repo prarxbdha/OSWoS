@@ -38,6 +38,9 @@ jobs:
       GITHUB_CLIENT_SECRET: ci-dummy-github-client-secret
       WEB_ORIGIN: http://localhost:5173
       REDIS_URL: redis://127.0.0.1:6380
+      GITHUB_TOKEN: ci-dummy-github-token
+      SCAN_IP_HOURLY_LIMIT: 10
+      TRUST_PROXY: 'false'
 
     steps:
       - name: Checkout repository
