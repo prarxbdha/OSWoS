@@ -6,8 +6,9 @@ type Reservation = { kind: 'reserved'; scan: Scan } | Limit
 type StartResult = { kind: 'queued'; scan: Scan } | { kind: 'queue_unavailable'; scan: Scan | null } | Limit
 
 export interface ScanService {
-  start(userId: string): Promise<StartResult>
-  find(userId: string, scanId: string): Promise<Scan | null>
+  /** Queues a scan of a GitHub username, creating its profile on first sight. */
+  start(githubUsername: string): Promise<StartResult>
+  find(scanId: string): Promise<Scan | null>
 }
 
 interface ScanRow {
@@ -32,8 +33,8 @@ async function reserve(pool: pg.Pool, userId: string, dailyLimit: number): Promi
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    // Serialize quota checks for this user across API processes.
-    await client.query('SELECT id FROM "user" WHERE id = $1 FOR NO KEY UPDATE', [userId])
+    // Serialize quota checks for this profile across API processes.
+    await client.query('SELECT id FROM profiles WHERE id = $1 FOR NO KEY UPDATE', [userId])
     await client.query(
       `UPDATE scans
        SET status = 'failed', finished_at = dispatch_expires_at, dispatch_expires_at = NULL
@@ -77,22 +78,29 @@ export function createScanService(
   enqueue: (data: ScanJobData) => Promise<void>,
   dailyLimit: number,
 ): ScanService {
-  async function find(userId: string, scanId: string): Promise<Scan | null> {
+  async function find(scanId: string): Promise<Scan | null> {
     const { rows } = await pool.query<ScanRow>(
       `SELECT id, created_at, started_at,
          CASE WHEN status = 'pending' AND dispatch_expires_at <= statement_timestamp()
            THEN 'failed' ELSE status END AS status,
          CASE WHEN status = 'pending' AND dispatch_expires_at <= statement_timestamp()
            THEN dispatch_expires_at ELSE finished_at END AS finished_at
-       FROM scans WHERE id = $1 AND user_id = $2`,
-      [scanId, userId],
+       FROM scans WHERE id = $1`,
+      [scanId],
     )
     return rows[0] ? toScan(rows[0]) : null
   }
 
   return {
     find,
-    async start(userId) {
+    async start(githubUsername) {
+      const { rows } = await pool.query<{ id: string }>(
+        `INSERT INTO profiles (github_username) VALUES ($1)
+         ON CONFLICT (LOWER(github_username)) DO UPDATE SET github_username = profiles.github_username
+         RETURNING id`,
+        [githubUsername],
+      )
+      const userId = rows[0].id
       const reservation = await reserve(pool, userId, dailyLimit)
       if (reservation.kind !== 'reserved') return reservation
       const { scan } = reservation
@@ -106,7 +114,7 @@ export function createScanService(
            WHERE id = $1 AND user_id = $2 AND status = 'pending'`,
           [scan.id, userId],
         )
-        return { kind: 'queue_unavailable', scan: await find(userId, scan.id) }
+        return { kind: 'queue_unavailable', scan: await find(scan.id) }
       }
 
       const confirmation = await pool.query(
@@ -116,7 +124,7 @@ export function createScanService(
         [scan.id, userId],
       )
       if (confirmation.rowCount === 0) {
-        return { kind: 'queue_unavailable', scan: await find(userId, scan.id) }
+        return { kind: 'queue_unavailable', scan: await find(scan.id) }
       }
       return { kind: 'queued', scan }
     },

@@ -14,7 +14,7 @@ import { createScanService } from './scans.js'
 const databaseUrl = process.env.DATABASE_URL
 
 it(
-  'supports GitHub sign-in, scan ownership, quota, and PR uniqueness in Postgres',
+  'supports GitHub sign-in, scans by username, quota, and PR uniqueness in Postgres',
   {
     skip: databaseUrl ? false : 'DATABASE_URL is required for database integration tests',
   },
@@ -40,6 +40,7 @@ it(
       '0004_pull_requests.sql',
       '0005_scan_processing.sql',
       '0006_scan_scores.sql',
+      '0007_profiles.sql',
     ]) {
       const sql = await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8')
       await pool.query(sql)
@@ -47,6 +48,11 @@ it(
     for (const id of ['owner', 'other', 'failed-queue', 'expired-dispatch']) {
       await pool.query('INSERT INTO "user" (id, name, email) VALUES ($1, $1, $2)', [id, `${id}@example.test`])
     }
+
+    // Scans hang off profiles. Give each fixture a profile whose handle equals its id.
+    await pool.query(
+      'INSERT INTO profiles (id, github_username) SELECT id, COALESCE("githubUsername", id) FROM "user" ON CONFLICT DO NOTHING',
+    )
 
     const jobs: ScanJobData[] = []
     const scans = createScanService(
@@ -90,6 +96,8 @@ it(
         webOrigin,
         redisUrl: 'redis://localhost:6380',
         scanDailyLimit: 2,
+        scanIpHourlyLimit: 10,
+        trustProxy: false,
       })
       const app = createApp({
         checkDb: async () => true,
@@ -199,8 +207,8 @@ it(
       assert.equal(queued.scan.status, 'pending')
       assert.equal(results.filter((result) => result.kind === 'active').length, 4)
       assert.deepEqual(jobs, [{ scanId: queued.scan.id, userId: 'owner' }])
-      assert.deepEqual(await scans.find('owner', queued.scan.id), queued.scan)
-      assert.equal(await scans.find('other', queued.scan.id), null)
+      assert.deepEqual(await scans.find(queued.scan.id), queued.scan)
+      assert.equal(await scans.find(randomUUID()), null)
       await assert.rejects(pool.query("INSERT INTO scans (user_id) VALUES ('owner')"), {
         code: '23505',
         constraint: 'scans_one_active_per_user',
@@ -228,7 +236,7 @@ it(
       const result = await failingScans.start('failed-queue')
       assert.equal(result.kind, 'queue_unavailable')
       assert.ok(result.scan?.finishedAt)
-      assert.equal((await scans.find('failed-queue', result.scan.id))?.status, 'failed')
+      assert.equal((await scans.find(result.scan.id))?.status, 'failed')
       assert.equal((await scans.start('failed-queue')).kind, 'queued')
     })
 
@@ -237,10 +245,19 @@ it(
         `INSERT INTO scans (user_id, dispatch_expires_at)
        VALUES ('expired-dispatch', now() - interval '1 second') RETURNING id`,
       )
-      assert.equal((await scans.find('expired-dispatch', rows[0].id))?.status, 'failed')
+      assert.equal((await scans.find(rows[0].id))?.status, 'failed')
       assert.equal((await scans.start('expired-dispatch')).kind, 'queued')
       const { rows: statuses } = await pool.query('SELECT status FROM scans WHERE id = $1', [rows[0].id])
       assert.equal(statuses[0].status, 'failed')
+    })
+
+    await t.test('a new username gets one profile, matched without regard to case', async () => {
+      assert.equal((await scans.start('Fresh-Handle')).kind, 'queued')
+      assert.equal((await scans.start('fresh-handle')).kind, 'active')
+      const { rows } = await pool.query(
+        "SELECT github_username FROM profiles WHERE LOWER(github_username) = 'fresh-handle'",
+      )
+      assert.deepEqual(rows, [{ github_username: 'Fresh-Handle' }])
     })
 
     await t.test('Postgres prevents duplicate GitHub PR IDs per user', async () => {
