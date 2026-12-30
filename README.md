@@ -1,126 +1,264 @@
 # OSWoS: Open Source Wall of Shame
 
-Paste a GitHub or LinkedIn profile and get a 0–100 score and a rank: **NPC**, **Tutorial Hell Resident**, **Professional Slop Master**, **Commit Farmer** or **Actual Developer**.
+Enter a GitHub username to get a 0–100 score and a rank: **NPC**, **Tutorial Hell Resident**,
+**Professional Slop Master**, **Commit Farmer** or **Actual Developer**. Scores are based on recent
+open-source pull requests, with optional AI-assisted judging.
 
-> Status: Type a GitHub username to queue a scan; PR scoring is implemented. GitHub sign-in is switched off but its code is kept. The Wall of Shame uses live data from `/api/wall` and shows each GitHub user's latest completed score.
+GitHub scanning and the live leaderboard are implemented. GitHub sign-in is currently disabled, and
+LinkedIn scoring is a mock demonstration rather than a real integration.
 
 ## Stack
 
-- [Vite](https://vite.dev) + React 19 + TypeScript
+- React 19, [Vite](https://vite.dev) and TypeScript
 - Tailwind CSS v4 (`@tailwindcss/vite`), 8-bit theme with self-hosted Press Start 2P and VT323 (both SIL OFL)
 - React Router (SPA mode)
-- oxlint + Prettier
+- Hono API, Better Auth and PostgreSQL
+- BullMQ and Redis for background scanning and scoring
+- Optional Jev AI judge via a Decisions API provider
+- Oxlint and Prettier
 
-## Run Locally (Quick Start)
+## Getting Started
 
-Prerequisites: **Node.js 22+**, **PostgreSQL 15+**, and **Docker** (for Redis).
+### 1. Prerequisites
 
-1. **Install dependencies:**
+Install the following tools:
 
-   ```bash
-   npm install
-   ```
+- [Git](https://git-scm.com/)
+- [Node.js](https://nodejs.org/) 22.22.0 or newer, with npm
+- [Docker](https://www.docker.com/) with Docker Compose
 
-2. **Create `.env` and fill in your tokens:**
+A GitHub account is required to create a personal access token. An OpenRouter account is optional for AI
+judging. Java is not required.
 
-   ```bash
-   cp .env.example .env
-   ```
-
-   Minimum values to set in `.env`:
-   - `DATABASE_URL` (e.g. `postgres://localhost:5432/oswos`)
-   - `BETTER_AUTH_SECRET` (`openssl rand -base64 32`)
-   - `GITHUB_TOKEN` (a fine-grained GitHub token with **Public repositories → Read-only**)
-   - _(Optional AI judge)_ `JEV_MODE=on` and `OPENROUTER_API_KEY=sk-or-...` (defaults to `perplexity/pplx-decider-v1.3:free`)
-
-3. **Create the database, start Redis, and run migrations:**
-
-   ```bash
-   createdb oswos             # once, if the database doesn't exist yet
-   docker compose up -d redis # starts Redis on 127.0.0.1:6380
-   npm run db:migrate         # applies all SQL migrations
-   ```
-
-4. **Start the API, worker, and web app in 3 separate terminals:**
-
-   ```bash
-   npm run dev:api     # http://localhost:3000
-   npm run dev:worker  # background PR scanner & scorer
-   npm run dev         # http://localhost:5173
-   ```
-
-5. Open **http://localhost:5173** in your browser and enter any GitHub username.
-
-### All Scripts
-
-Prerequisites: **Node.js 22+**, **PostgreSQL 15+**, and **Docker** (for Redis).
-
-1. **Install dependencies:**
-
-   ```bash
-   npm install
-   ```
-
-2. **Create `.env` and fill in your tokens:**
-
-   ```bash
-   cp .env.example .env
-   ```
-
-   Minimum values to set in `.env`:
-   - `DATABASE_URL` (e.g. `postgres://localhost:5432/oswos`)
-   - `BETTER_AUTH_SECRET` (`openssl rand -base64 32`)
-   - `GITHUB_TOKEN` (a fine-grained GitHub token with **Public repositories → Read-only**)
-   - *(Optional AI judge)* `JEV_MODE=on` and `OPENROUTER_API_KEY=sk-or-...` (defaults to `perplexity/pplx-decider-v1.3:free`)
-
-3. **Create the database, start Redis, and run migrations:**
-
-   ```bash
-   createdb oswos             # once, if the database doesn't exist yet
-   docker compose up -d redis # starts Redis on 127.0.0.1:6380
-   npm run db:migrate         # applies all SQL migrations
-   ```
-
-4. **Start the API, worker, and web app in 3 separate terminals:**
-
-   ```bash
-   npm run dev:api     # http://localhost:3000
-   npm run dev:worker  # background PR scanner & scorer
-   npm run dev         # http://localhost:5173
-   ```
-
-5. Open **http://localhost:5173** in your browser and enter any GitHub username.
-
-### All Scripts
-
-Run all commands from the repository root (npm workspaces):
+### 2. Clone the repository and install dependencies
 
 ```bash
-npm run db:migrate     # apply SQL migrations in apps/api/migrations/
-npm run db:rescore     # recompute outdated scores from stored PRs (after scoring changes)
-npm run db:rejudge     # ask Jev about stored PRs without current answers, then re-score them
-npm run jev:eval -- labels.json   # measure Jev's answers against hand labels; writes nothing
-npm run dev            # starts apps/web on http://localhost:5173
-npm run dev:api        # starts apps/api on http://localhost:3000
-npm run dev:worker     # starts apps/worker
-npm run build          # builds @oswos/shared, @oswos/api, @oswos/worker, and @oswos/web
-npm run lint           # runs oxlint across the repo
-npm run typecheck      # builds @oswos/shared and typechecks all workspaces
-npm test               # runs tests across workspaces
-npm run format         # formats with Prettier
-npm run format:check   # checks Prettier formatting
+git clone https://github.com/prarxbdha/OSWoS.git
+cd OSWoS
+npm ci
+npm run build --workspace=@oswos/shared
 ```
 
-## GitHub token for scans
+If you intend to contribute, fork the repository and clone your own fork instead.
 
-Scans read public pull requests for whichever username is typed in, using one server-side token.
+### 3. Start Docker
 
-1. Go to **GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens**.
-2. Create a token with **Public repositories (read-only)** access and no extra permissions.
-3. Put it in `.env` as `GITHUB_TOKEN`. Only the worker reads it.
+Start Docker Desktop on Windows or macOS, or Docker Engine on Linux. If you use Colima on macOS, run:
 
-One username can be scanned `SCAN_DAILY_LIMIT` times per 24 hours, and one IP address can request
-`SCAN_IP_HOURLY_LIMIT` scans per hour. Set `TRUST_PROXY=true` when the API sits behind a reverse proxy.
+```bash
+colima start
+docker context use colima
+```
+
+Verify that Docker is running:
+
+```bash
+docker ps
+```
+
+### 4. Set up PostgreSQL and Redis
+
+The Compose file includes Redis only. If you do not already have a PostgreSQL instance, create one
+with Docker. Replace `YOUR_LOCAL_PASSWORD` with a local development password (use URL-safe characters,
+such as letters and numbers, to make the connection URL straightforward).
+
+```bash
+docker run -d --name oswos-postgres -e POSTGRES_USER=oswos -e POSTGRES_PASSWORD=YOUR_LOCAL_PASSWORD -e POSTGRES_DB=oswos -p 127.0.0.1:5432:5432 -v oswos_postgres_data:/var/lib/postgresql/data postgres:16-alpine
+```
+
+The single-line command avoids shell-specific line continuations. PostgreSQL 15 is also used in CI. If
+you already have PostgreSQL, create an `oswos` database and use your own connection URL instead.
+
+Start Redis and verify both services:
+
+```bash
+docker compose up -d redis
+docker exec oswos-postgres pg_isready -U oswos -d oswos
+docker compose exec redis redis-cli ping
+```
+
+The Redis check should return `PONG`. If PostgreSQL is installed natively, verify it through your own
+PostgreSQL installation rather than `docker exec`.
+
+### 5. Configure the environment
+
+Copy the example environment file into the repository root (skip this if you already have a `.env`
+file you want to keep).
+
+macOS / Linux:
+
+```bash
+cp .env.example .env
+```
+
+Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Fill in the required values in `.env`:
+
+```dotenv
+DATABASE_URL=postgres://oswos:YOUR_LOCAL_PASSWORD@localhost:5432/oswos
+PORT=3000
+NODE_ENV=development
+
+BETTER_AUTH_SECRET=YOUR_GENERATED_SECRET
+BETTER_AUTH_URL=http://localhost:3000
+GITHUB_CLIENT_ID=replace-with-github-client-id
+GITHUB_CLIENT_SECRET=replace-with-github-client-secret
+WEB_ORIGIN=http://localhost:5173
+
+REDIS_URL=redis://127.0.0.1:6380
+GITHUB_TOKEN=YOUR_GITHUB_TOKEN
+SCAN_DAILY_LIMIT=3
+SCAN_IP_HOURLY_LIMIT=10
+TRUST_PROXY=false
+
+JEV_MODE=off
+OPENROUTER_API_KEY=
+```
+
+Use the same database password you set in step 4. The OAuth fields can remain non-empty placeholders
+for normal username-based scanning because sign-in is disabled in the frontend. See
+[GitHub OAuth Setup](#github-oauth-setup-optional) if you are working on authentication.
+
+**Generate an authentication secret:**
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+```
+
+Paste the generated value into `BETTER_AUTH_SECRET`. Preserve the original secret when upgrading an
+existing installation, as it is used to encrypt OAuth tokens.
+
+**Generate a GitHub token:**
+
+1. Open [GitHub personal access tokens](https://github.com/settings/personal-access-tokens).
+2. Generate a fine-grained token with public repository read-only access. Avoid granting unnecessary permissions.
+3. Add the token to `.env` as `GITHUB_TOKEN`. The worker uses it to read public PRs for the scanned username.
+
+Never commit `.env` or share your API keys. The sample values above are placeholders for local development.
+
+### 6. Enable Jev scoring (optional)
+
+The application works with rule-based scoring alone (`JEV_MODE=off`). To use the AI-assisted judge,
+create an API key at [OpenRouter](https://openrouter.ai/keys) and update `.env`:
+
+```dotenv
+JEV_MODE=on
+JEV_MODEL=perplexity/pplx-decider-v1.3:free
+OPENROUTER_API_KEY=YOUR_OPENROUTER_API_KEY
+```
+
+Use `JEV_MODE=shadow` to compare AI judgments without changing the displayed score. See
+[Jev judging](#jev-judging-optional) for details and alternative providers. Model availability and
+provider limits can change. Enabling Jev sends selected public PR information to the configured provider.
+
+### 7. Run database migrations
+
+```bash
+npm run db:migrate
+```
+
+No seed data is required. Profiles, PRs and scores are populated when you scan a GitHub username.
+An empty leaderboard on a fresh installation is normal.
+
+### 8. Start the application
+
+Open three separate terminals in the repository root and keep them running.
+
+Terminal 1 — Backend API:
+
+```bash
+npm run dev:api
+```
+
+Terminal 2 — Scoring worker:
+
+```bash
+npm run dev:worker
+```
+
+Terminal 3 — Frontend:
+
+```bash
+npm run dev
+```
+
+| Service    | Local address                       |
+| ---------- | ----------------------------------- |
+| Frontend   | http://localhost:5173               |
+| API        | http://localhost:3000               |
+| PostgreSQL | localhost:5432                      |
+| Redis      | 127.0.0.1:6380                      |
+| Worker     | Background process (no public port) |
+
+Open [http://localhost:5173](http://localhost:5173) in your browser.
+
+### 9. Verify the installation
+
+- Open [http://localhost:3000/health](http://localhost:3000/health). The response should contain `status: "ok"` and `db: "up"`.
+- Check that the worker terminal displays `OSWoS worker ready`.
+- Submit a GitHub username in the frontend and wait for a score.
+- With Jev enabled, check the judge information in the result at `/api/results/github/YOUR_USERNAME` on the API. `result.metrics.judge.judgedPrs` indicates how many PRs received usable judgments. In shadow mode these metrics are stored in the database but not exposed by the public API.
+
+To check the worker's Redis queue connection while it is running:
+
+```bash
+npm run smoke:worker
+```
+
+The worker should print `Worker completed a job`. This verifies the queue, not the full scoring pipeline.
+
+## Restarting the Application
+
+Stop the frontend, API and worker with `Ctrl+C` in their terminals. To stop Docker services without
+removing data:
+
+```bash
+docker stop oswos-postgres
+docker compose stop redis
+```
+
+For later development sessions, start Docker, then run:
+
+```bash
+docker start oswos-postgres
+docker compose up -d redis
+```
+
+If using an existing native PostgreSQL instance, start that instance instead of the named Docker container.
+Restart the three application processes. After pulling updates, run `npm ci`, rebuild the shared package
+and run `npm run db:migrate` before restarting the application.
+
+## Available Commands
+
+Run these from the repository root (npm workspaces):
+
+```bash
+npm ci                                  # install locked dependencies
+npm run build --workspace=@oswos/shared  # build the shared package
+npm run dev                           # start the frontend (port 5173)
+npm run dev:api                       # start the API (port 3000)
+npm run dev:worker                    # start the background worker
+npm run smoke:worker                  # test the Redis queue
+npm run db:migrate                    # apply SQL migrations
+npm run db:rescore                    # re-score outdated stored results without API calls
+npm run db:rejudge                    # request missing/outdated AI judgments and re-score
+npm run jev:eval -- labels.json        # evaluate Jev against hand-labelled PRs
+npm run build                         # build all workspaces
+npm run lint                          # check code quality
+npm run typecheck                     # type-check all workspaces
+npm test                              # run tests
+npm run format                        # format project files
+npm run format:check                  # check formatting
+```
+
+Database integration tests require `DATABASE_URL` in the shell environment; `npm test` does not load
+`.env` automatically. Use a separate test database for integration tests. Without `DATABASE_URL`, the
+integration test groups are skipped. The CI workflow runs on Ubuntu with PostgreSQL 15 and Node.js 22.
 
 ## Scoring
 
@@ -195,9 +333,10 @@ Turning judging on sends public PR text to the Decisions API (`OPENROUTER_API_KE
 Perplexity): titles, descriptions, file names, repository descriptions and maintainers' comments. Bots'
 and the author's own comments are left out.
 
-## GitHub OAuth Setup
+## GitHub OAuth Setup (Optional)
 
-Sign-in is switched off in the web app, but the API still mounts Better Auth, so these values are still required.
+Sign-in is switched off in the web app. The API still mounts Better Auth and requires non-empty OAuth
+configuration values, but real credentials are only needed when developing sign-in functionality.
 
 1. Go to **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**.
 2. Set:
@@ -212,40 +351,50 @@ Requested OAuth scopes:
 - `read:user` — read-only access to the user's GitHub numeric ID and current username.
 - `user:email` — read-only email access so Better Auth can store the required `user.email` column when a user's GitHub email is private.
 
-## Layout
+## Project Structure
 
-```
+```text
 apps/
   web/                @oswos/web — Vite + React frontend
     src/
       main.tsx        router
       App.tsx         layout (navbar, outlet, footer)
       pages/          Home, Result, WallOfShame, Tiers, NotFound
-      components/     ScoreCard, TierBadge, LeaderboardTable, Navbar, Footer
-      context/        AuthContext, useAuth
-      lib/auth.ts     auth API helpers (sign in, session, logout)
+      components/     score cards, tier badges and leaderboard
+      context/        retained authentication context
+      lib/auth.ts     auth API helpers
       lib/scans.ts    scan submission and status polling
-      lib/tiers.ts    tier names, score ranges, colors
-      lib/score.ts    getScore(profile): MOCK, swap for a real API call
-      types.ts        re-exports shared types
-  api/                @oswos/api — Hono API + Postgres
+      lib/score.ts    real GitHub result API and mock LinkedIn scorer
+  api/                @oswos/api — Hono API + PostgreSQL
     src/
-      app.ts          Hono app factory (GET /health)
-      db.ts           pg Pool + health check
-      env.ts          env loader
+      app.ts          API routes and health endpoint
+      auth.ts         Better Auth configuration
+      db.ts           PostgreSQL pool and health check
+      env.ts          environment loader
       index.ts        server entry point
       migrate.ts      SQL migration runner
-    migrations/       versioned SQL migrations (0001_init.sql, ...)
+      scans.ts        scan reservation and dispatch
+      results.ts      stored scores
+      leaderboard.ts public leaderboard
+    migrations/       versioned SQL migrations
   worker/             @oswos/worker — BullMQ worker + Redis
     src/
-      env.ts          Redis environment configuration
       index.ts        worker entry point
+      github.ts       GitHub PR ingestion
+      contributions.ts contribution filtering
+      scan-processor.ts scan processing and persistence
+      scorer*.ts      rule-based and hybrid scoring
+      jev-config.ts   judge configuration
+      jev-client.ts   Decisions API client
+      judge.ts        questions and answer validation
+      judge-store.ts  cached judgments and token budget
       smoke.ts        queue connection smoke test
 packages/
-  shared/             @oswos/shared — shared TypeScript types
-tsconfig.base.json    shared TypeScript compiler options
-.oxlintrc.json        shared oxlint config
-.prettierrc           shared Prettier config
+  shared/             @oswos/shared — shared types, tiers and scoring constants
+.github/workflows/    continuous integration
+compose.yaml          Redis configuration
+.env.example          environment variable template
+package.json          npm workspace scripts
 ```
 
 ## Routes
@@ -259,52 +408,40 @@ tsconfig.base.json    shared TypeScript compiler options
 
 ## Worker and Redis
 
-Start Redis from the repository root:
+Redis uses host port 6380 to avoid conflicts with other local projects. Queue data persists in the
+`oswos_redis_data` Docker volume.
+
+Users can submit a scan without signing in using `POST /api/scans` with a JSON body containing
+`username`, and check it with `GET /api/scans/:id`. A successful submission returns `202` and a status
+URL in the `Location` header. The API allows one active scan per profile and defaults to three scans
+per username per rolling 24 hours (`SCAN_DAILY_LIMIT`) and ten requests per IP per hour
+(`SCAN_IP_HOURLY_LIMIT`). Requests that create a scan record count toward the daily limit, including
+queue failures. Set `TRUST_PROXY=true` only when the API is behind a trusted reverse proxy.
+
+The worker takes a queued scan from `pending` to `running`, then to `done` or `failed`. It fetches up to
+30 of the user's latest eligible PRs and upserts them by profile and GitHub PR ID. The API and worker
+share the database and Redis configuration; only the scanning worker needs the GitHub API token.
+
+## Troubleshooting
+
+| Problem                                              | What to do                                                                              |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Docker daemon unavailable                            | Start Docker Desktop, Docker Engine or Colima.                                          |
+| Port 3000 or 5173 already in use                     | Stop the conflicting application. The frontend proxy expects the API on port 3000.      |
+| Database connection refused or authentication failed | Start PostgreSQL and check `DATABASE_URL` and the password.                             |
+| Redis connection refused                             | Run `docker compose up -d redis` and check `REDIS_URL`.                                 |
+| Database table missing                               | Run `npm run db:migrate`.                                                               |
+| Cannot resolve `@oswos/shared`                       | Run `npm run build --workspace=@oswos/shared`.                                          |
+| GitHub API errors                                    | Check the token, public read permissions and API rate limits.                           |
+| Jev key missing or predictions unavailable           | Check provider credentials, model availability and token budget, or use `JEV_MODE=off`. |
+| Empty leaderboard                                    | Scan a profile with enough qualifying PR verdicts to be ranked.                         |
+| Scan limit reached                                   | Check scan limits in `.env` and wait for the applicable rate-limit window.              |
+| Unsupported Node.js version                          | Use Node.js 22.22.0 or newer.                                                           |
+
+If the API or worker fails with `EMFILE: too many open files` because of file watching, run the
+following from the repository root in separate terminals instead:
 
 ```bash
-docker compose up -d redis
-```
-
-Set this in your local `.env`:
-
-```env
-REDIS_URL=redis://127.0.0.1:6380
-```
-
-Redis uses host port 6380 to avoid conflicts with other local projects.
-Queue data persists in the `oswos_redis_data` Docker volume.
-
-In a separate terminal, start the worker:
-
-```bash
-npm run dev:worker
-```
-
-To verify the queue connection while the worker is running:
-
-```bash
-npm run smoke:worker
-```
-
-The worker should print `Worker completed a job`.
-
-Signed-in users can submit a scan with `POST /api/scans` and check it with
-`GET /api/scans/:id`. A successful submission returns `202` and a status URL
-in the `Location` header. The API allows one active scan per user and defaults
-to three requests per rolling 24 hours (`SCAN_DAILY_LIMIT`). Requests that
-create a scan record count toward the limit, including queue failures.
-
-The worker takes a queued scan from `pending` to `running`, then to `done` or
-`failed`. It fetches up to 30 of the user's latest PRs in repositories they
-do not own and upserts them by user and GitHub PR ID.
-
-Before restarting the API and worker after upgrading, run `npm run db:migrate`
-with the existing `BETTER_AUTH_SECRET`. The migration encrypts previously
-stored GitHub access and refresh tokens. The API and worker use the same
-database, Better Auth secret, and GitHub OAuth credentials from `.env`.
-
-To stop Redis while preserving its data:
-
-```bash
-docker compose stop redis
+node --env-file=.env --import tsx apps/api/src/index.ts
+node --env-file=.env --import tsx apps/worker/src/index.ts
 ```
